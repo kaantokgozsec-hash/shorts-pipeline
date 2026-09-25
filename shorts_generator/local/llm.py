@@ -1,4 +1,7 @@
 """Local LLM backend — DeepSeek, OpenAI, or Gemini, selected by LLM_PROVIDER."""
+import os
+import uuid
+
 from ..config import (
     DEEPSEEK_BASE_URL,
     DEEPSEEK_MODEL,
@@ -9,6 +12,7 @@ from ..config import (
     require_gemini_key,
     require_openai_key,
 )
+from .. import data_manager
 
 
 def call_deepseek_llm(prompt: str) -> str:
@@ -20,10 +24,6 @@ def call_deepseek_llm(prompt: str) -> str:
             "openai package is required for DeepSeek calls. Install with:\n"
             "    pip install -r requirements-local.txt"
         ) from e
-
-    import os
-    import uuid
-    from .. import data_manager
 
     settings = data_manager.load_settings()
     api_key = (settings.get("deepseek_api_key") or os.getenv("DEEPSEEK_API_KEY") or "").strip()
@@ -114,7 +114,6 @@ def call_gemini_llm(prompt: str) -> str:
 
 def call_local_llm(prompt: str) -> str:
     """Dispatch to the configured local LLM provider."""
-    from .. import data_manager
     settings = data_manager.load_settings()
     provider = (settings.get("llm_provider") or os.getenv("LLM_PROVIDER", LLM_PROVIDER) or "deepseek").strip().lower()
     if provider == "deepseek":
