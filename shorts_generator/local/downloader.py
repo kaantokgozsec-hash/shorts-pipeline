@@ -92,7 +92,12 @@ def _existing_download(out_dir: str, video_id: str) -> Optional[str]:
     return None
 
 
-def download_youtube_local(video_url: str, fmt: str = "720", out_dir: Optional[str] = None) -> str:
+def download_youtube_local(
+    video_url: str,
+    fmt: str = "720",
+    out_dir: Optional[str] = None,
+    progress_callback: Optional[object] = None,
+) -> str:
     """Download a remote URL or return a local file path unchanged."""
     local_path = _resolve_local_path(video_url)
     if local_path:
@@ -111,6 +116,24 @@ def download_youtube_local(video_url: str, fmt: str = "720", out_dir: Optional[s
             return cached
 
     print(f"[download/local] {video_url} @ {fmt}p → {out_dir}/", flush=True)
+
+    def _ydl_hook(d):
+        if progress_callback and d.get("status") == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            downloaded = d.get("downloaded_bytes", 0)
+            pct = int((downloaded / total) * 100) if total > 0 else 0
+            speed = d.get("_speed_str", "").strip()
+            eta = d.get("_eta_str", "").strip()
+            detail = f"Downloading: {pct}%"
+            if speed:
+                detail += f" ({speed})"
+            if eta:
+                detail += f", ETA {eta}"
+            try:
+                progress_callback(pct, detail)
+            except Exception:
+                pass
+
     ydl_opts = {
         "format": _format_for(fmt),
         "outtmpl": os.path.join(out_dir, "source_%(id)s.%(ext)s"),
@@ -118,6 +141,7 @@ def download_youtube_local(video_url: str, fmt: str = "720", out_dir: Optional[s
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,
+        "progress_hooks": [_ydl_hook] if progress_callback else [],
     }
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:

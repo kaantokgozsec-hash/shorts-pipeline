@@ -1,8 +1,37 @@
+# Environment & Secrets (Never commit credentials)
 .env
+.env.*
+!.env.example
+data/settings.json
+data/jobs.json
+
+# Python & Virtual Environments
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 .venv/
 venv/
+ENV/
+*.egg-info/
+dist/
+build/
+
+# Output Renders, Downloads & Subtitles
 output/
 *.mp4
+*.mkv
+*.webm
+*.avi
+*.mov
+*.wav
+*.srt
+*.frame.jpg
+*.hook.mp3
+
+# IDE & OS Cache
+.idea/
+.vscode/
+*.swp
 .DS_Store
+Thumbs.db
+*.log

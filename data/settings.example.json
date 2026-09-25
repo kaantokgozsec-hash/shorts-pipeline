@@ -1,0 +1,15 @@
+{
+  "llm_provider": "deepseek",
+  "deepseek_api_key": "",
+  "deepseek_model": "deepseek-v4.1-flash",
+  "deepseek_base_url": "https://opencode.ai/zen/go/v1",
+  "gemini_api_key": "",
+  "gemini_model": "gemini-2.5-flash",
+  "openai_api_key": "",
+  "openai_model": "gpt-4o-mini",
+  "whisper_model": "base",
+  "whisper_device": "cuda",
+  "smoothing_factor": 0.08,
+  "default_aspect_ratio": "9:16",
+  "default_num_clips": 3
+}

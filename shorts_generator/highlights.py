@@ -55,10 +55,12 @@ Rules:
 - Score 0-100 on viral potential (not general quality)
 - {num_clips_instruction}
 - For each highlight, identify the single best "hook_sentence" — the opening line that would make someone stop scrolling
+- Write a hyper-fast 4-7 word "voiceover_hook" that an energetic human creator shouts in the first second to spike dopamine and stop scrolling. Must sound like an urgent human, NEVER robotic or formal AI prose (e.g. "Wait, stop scrolling right now!", "You need to hear this!", "Stop making this huge mistake!", "Nobody talks about this trick!")
+- Write a short, punchy 2-4 word "headline_banner" to display as a bold sticker badge (e.g. "STOP DOING THIS", "HUGE SECRET", "NOBODY TELLS YOU")
 - Explain in one sentence why this clip is viral ("virality_reason")
 
 Respond ONLY with valid JSON (no markdown, no explanation):
-{{"highlights":[{{"title":"string","start_time":float,"end_time":float,"score":int,"hook_sentence":"string","virality_reason":"string"}}]}}"""
+{{"highlights":[{{"title":"string","start_time":float,"end_time":float,"score":int,"hook_sentence":"string","voiceover_hook":"string","headline_banner":"string","virality_reason":"string"}}]}}"""
 
 
 CHUNK_SIZE_SECONDS = 1200       # 20-min chunks for long videos
@@ -153,6 +155,8 @@ def _sanitize_highlights(raw_highlights: object, duration: float) -> List[Dict]:
                 "end_time": end,
                 "score": max(0, min(100, _coerce_int(item.get("score"), default=0))),
                 "hook_sentence": str(item.get("hook_sentence") or "").strip(),
+                "voiceover_hook": str(item.get("voiceover_hook") or "").strip(),
+                "headline_banner": str(item.get("headline_banner") or "").strip(),
                 "virality_reason": str(item.get("virality_reason") or "").strip(),
             }
         )

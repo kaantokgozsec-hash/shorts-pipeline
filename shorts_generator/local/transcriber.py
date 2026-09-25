@@ -95,7 +95,11 @@ def _resolve_device() -> str:
     return "cpu"
 
 
-def transcribe_local(media_path: str, language: Optional[str] = None) -> Dict:
+def transcribe_local(
+    media_path: str,
+    language: Optional[str] = None,
+    progress_callback: Optional[object] = None,
+) -> Dict:
     """Run faster-whisper on a local file path, caching the result as .srt."""
     cache_path = _transcript_cache_path(media_path)
     if cache_path.exists():
@@ -114,6 +118,11 @@ def transcribe_local(media_path: str, language: Optional[str] = None) -> Dict:
                     f"{cached['duration']:.0f}s of audio",
                     flush=True,
                 )
+                if progress_callback:
+                    try:
+                        progress_callback(cached["duration"], cached["duration"])
+                    except Exception:
+                        pass
                 return cached
 
     try:
@@ -128,14 +137,14 @@ def transcribe_local(media_path: str, language: Optional[str] = None) -> Dict:
     compute_type = "float16" if device == "cuda" else "int8"
     print(f"[transcribe/local] faster-whisper model={LOCAL_WHISPER_MODEL} device={device}", flush=True)
 
-    from ..config import LOCAL_WHISPER_VAD_FILTER, LOCAL_WHISPER_VAD_PARAMETERS
-
-    model = WhisperModel(LOCAL_WHISPER_MODEL, device=device, compute_type=compute_type)
+    from ..config import LOCAL_WHISPER_VAD_FILTER, LOCAL_WHISPER_VAD_PARAMETERS, setup_cuda_dll_paths
+    setup_cuda_dll_paths()
 
     transcribe_kwargs = {
         "audio": media_path,
         "language": language,
         "beam_size": 5,
+        "word_timestamps": True,
         "condition_on_previous_text": False,
     }
     if LOCAL_WHISPER_VAD_FILTER:
@@ -144,17 +153,60 @@ def transcribe_local(media_path: str, language: Optional[str] = None) -> Dict:
     else:
         transcribe_kwargs["vad_filter"] = False
 
-    segments_iter, info = model.transcribe(**transcribe_kwargs)
+    try:
+        model = WhisperModel(LOCAL_WHISPER_MODEL, device=device, compute_type=compute_type)
+        segments_iter, info = model.transcribe(**transcribe_kwargs)
+    except Exception as cuda_init_err:
+        if device == "cuda":
+            print(f"[transcribe/local] CUDA initialization failed ({cuda_init_err}), falling back to CPU...", flush=True)
+            device = "cpu"
+            compute_type = "int8"
+            model = WhisperModel(LOCAL_WHISPER_MODEL, device=device, compute_type=compute_type)
+            segments_iter, info = model.transcribe(**transcribe_kwargs)
+        else:
+            raise cuda_init_err
 
-    segments = []
-    for s in segments_iter:
-        segments.append({
-            "start": float(s.start),
-            "end": float(s.end),
-            "text": (s.text or "").strip(),
-        })
+    total_duration = float(getattr(info, "duration", 0.0))
 
-    duration = float(getattr(info, "duration", 0.0)) or (segments[-1]["end"] if segments else 0.0)
+    def _collect_segments(iter_source):
+        collected = []
+        last_rep = 0.0
+        for s in iter_source:
+            seg_data = {
+                "start": float(s.start),
+                "end": float(s.end),
+                "text": (s.text or "").strip(),
+                "words": [],
+            }
+            if getattr(s, "words", None):
+                for w in s.words:
+                    seg_data["words"].append({
+                        "start": float(w.start),
+                        "end": float(w.end),
+                        "word": (w.word or "").strip(),
+                    })
+            collected.append(seg_data)
+
+            if progress_callback and total_duration > 0 and (float(s.end) - last_rep >= 10.0 or float(s.end) >= total_duration):
+                last_rep = float(s.end)
+                try:
+                    progress_callback(last_rep, total_duration)
+                except Exception:
+                    pass
+        return collected
+
+    try:
+        segments = _collect_segments(segments_iter)
+    except Exception as stream_err:
+        if device == "cuda":
+            print(f"[transcribe/local] CUDA execution error ({stream_err}), retrying on CPU int8...", flush=True)
+            model = WhisperModel(LOCAL_WHISPER_MODEL, device="cpu", compute_type="int8")
+            fallback_iter, _ = model.transcribe(**transcribe_kwargs)
+            segments = _collect_segments(fallback_iter)
+        else:
+            raise stream_err
+
+    duration = total_duration or (segments[-1]["end"] if segments else 0.0)
     print(f"[transcribe/local] {len(segments)} segments, {duration:.0f}s of audio", flush=True)
     transcript = {"duration": duration, "segments": segments}
     cache_path = _write_srt_cache(media_path, transcript)
