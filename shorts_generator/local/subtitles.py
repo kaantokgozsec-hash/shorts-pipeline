@@ -89,22 +89,44 @@ def _wrap_two_lines(block: List[Dict]) -> str:
     return " ".join(str(w.get("word", "")).strip() for w in block).strip().upper()
 
 
+def _to_ass_color(value: str, default: str = "#FFFFFF") -> str:
+    """Accept '#RRGGBB' or an existing '&HAABBGGRR' and return ASS '&HAABBGGRR'."""
+    v = (value or "").strip()
+    if v.upper().startswith("&H"):
+        return v
+    v = v.lstrip("#")
+    if len(v) == 3:
+        v = "".join(c * 2 for c in v)
+    if len(v) != 6:
+        v = default.lstrip("#")
+    r, g, b = v[0:2], v[2:4], v[4:6]
+    return f"&H00{b}{g}{r}".upper()
+
+
+def _to_ass_inline(value: str, default: str = "#FFFFFF") -> str:
+    """ASS inline colour tag body, e.g. '&HBBGGRR&'."""
+    ass = _to_ass_color(value, default)      # &HAABBGGRR
+    return "&H" + ass[4:] + "&"
+
+
 def generate_kinetic_ass_subtitles(
     segments: List[Dict],
     out_ass_path: str,
     headline_banner: Optional[str] = None,
     font_name: str = "The Bold Font",
     font_size: int = DEFAULT_FONT_SIZE,
-    primary_color: str = "&H00FFFFFF",     # Crisp White (AABBGGRR)
-    highlight_color: str = "&H0000FFFF",   # Vibrant Electric Yellow
+    primary_color: str = "#FFFFFF",
+    highlight_color: str = "#FFE600",
     outline_color: str = "&H00000000",     # Deep Black Outline
     alignment: int = 2,                    # Bottom Center
     margin_v: int = DEFAULT_MARGIN_V,
 ) -> str:
     """Generate an Advanced SubStation Alpha script with word-level pop animation."""
+    primary_ass = _to_ass_color(primary_color, "#FFFFFF")
+    highlight_ass = _to_ass_color(highlight_color, "#FFE600")
     # Inline colour tags use &HBBGGRR& (no alpha), unlike the style colours.
-    primary_inline = "&H" + primary_color[-6:] + "&"
-    highlight_inline = "&H" + highlight_color[-6:] + "&"
+    primary_inline = _to_ass_inline(primary_color, "#FFFFFF")
+    highlight_inline = _to_ass_inline(highlight_color, "#FFE600")
 
     header = f"""[Script Info]
 Title: Viral Kinetic Subtitles
@@ -117,8 +139,8 @@ PlayResY: {PLAY_RES_Y}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_name},{font_size},{primary_color},&H000000FF,{outline_color},&H80000000,-1,0,0,0,100,100,1,0,1,7,3,{alignment},40,40,{margin_v},1
-Style: HeadlineBanner,{font_name},{DEFAULT_BANNER_SIZE},&H0000FFFF,&H000000FF,&H00000000,&HA0000000,-1,0,0,0,100,100,1,0,3,9,0,8,50,50,190,1
+Style: Default,{font_name},{font_size},{primary_ass},&H000000FF,{outline_color},&H80000000,-1,0,0,0,100,100,1,0,1,7,3,{alignment},40,40,{margin_v},1
+Style: HeadlineBanner,{font_name},{DEFAULT_BANNER_SIZE},{highlight_ass},&H000000FF,&H00000000,&HA0000000,-1,0,0,0,100,100,1,0,3,9,0,8,50,50,190,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -187,6 +209,9 @@ def apply_ass_subtitles(
     out_path: str,
     headline_banner: Optional[str] = None,
     font_name: str = "The Bold Font",
+    font_size: int = DEFAULT_FONT_SIZE,
+    primary_color: str = "#FFFFFF",
+    highlight_color: str = "#FFE600",
 ) -> str:
     """Burn kinetic ASS subtitles directly using FFmpeg with fontsdir."""
     ass_path = video_path + ".kinetic.ass"
@@ -195,7 +220,8 @@ def apply_ass_subtitles(
     ).replace("\\", "/").replace(":", "\\:")
     try:
         generate_kinetic_ass_subtitles(
-            segments, ass_path, headline_banner=headline_banner, font_name=font_name
+            segments, ass_path, headline_banner=headline_banner, font_name=font_name,
+            font_size=font_size, primary_color=primary_color, highlight_color=highlight_color,
         )
         escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
         cmd = [
@@ -221,9 +247,13 @@ def apply_kinetic_captions(
     out_path: str,
     headline_banner: Optional[str] = None,
     font_name: str = "The Bold Font",
+    font_size: int = DEFAULT_FONT_SIZE,
+    primary_color: str = "#FFFFFF",
+    highlight_color: str = "#FFE600",
 ) -> str:
     """Master entry point: ultra-fast, perfectly-synced kinetic ASS subtitle engine."""
     return apply_ass_subtitles(
         video_path, segments or [], out_path,
         headline_banner=headline_banner, font_name=font_name,
+        font_size=font_size, primary_color=primary_color, highlight_color=highlight_color,
     )

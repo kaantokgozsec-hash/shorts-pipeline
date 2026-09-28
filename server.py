@@ -23,10 +23,10 @@ if hasattr(sys.stderr, "reconfigure"):
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from shorts_generator import bgm_manager, data_manager, pipeline_runner
+from shorts_generator import bgm_manager, data_manager, pipeline_runner, preview
 
 app = FastAPI(
     title="Autonomous Shorts Studio API",
@@ -58,6 +58,9 @@ class SettingsPayload(BaseModel):
     openai_api_key: Optional[str] = ""
     whisper_device: Optional[str] = "cuda"
     smoothing_factor: Optional[float] = 0.08
+    default_layout_mode: Optional[str] = "auto"
+    default_aspect_ratio: Optional[str] = "9:16"
+    default_num_clips: Optional[int] = 3
 
 
 class CreateJobRequest(BaseModel):
@@ -67,6 +70,10 @@ class CreateJobRequest(BaseModel):
     font_name: Optional[str] = "The Bold Font"
     bgm_type: Optional[str] = "snowfall_ambient"
     voice_name: Optional[str] = "en-US-AndrewMultilingualNeural"
+    layout_mode: Optional[str] = "auto"
+    caption_size: Optional[int] = 104
+    caption_color: Optional[str] = "#FFFFFF"
+    highlight_color: Optional[str] = "#FFE600"
 
 
 @app.on_event("startup")
@@ -81,6 +88,43 @@ def serve_index():
     if not index_file.exists():
         raise HTTPException(status_code=404, detail="static/index.html not found")
     return HTMLResponse(content=index_file.read_text(encoding="utf-8"))
+
+
+class PreviewRequest(BaseModel):
+    font_name: str = "The Bold Font"
+    font_size: int = 104
+    primary_color: str = "#FFFFFF"
+    highlight_color: str = "#FFE600"
+    headline_banner: str = "HUGE MISTAKE"
+    caption_text: str = "this one change fixed everything"
+    active_word: int = 2
+    layout_mode: str = "auto"
+
+
+@app.get("/api/fonts")
+def get_fonts():
+    """List the caption fonts available in fonts/."""
+    return {"fonts": preview.list_fonts()}
+
+
+@app.post("/api/preview-caption")
+def preview_caption(req: PreviewRequest):
+    """Render a real 1080x1920 still of the chosen caption style + framing."""
+    try:
+        png = preview.render_caption_preview(
+            font_name=req.font_name,
+            font_size=req.font_size,
+            primary_color=req.primary_color,
+            highlight_color=req.highlight_color,
+            headline_banner=req.headline_banner,
+            caption_text=req.caption_text,
+            active_word=req.active_word,
+            layout_mode=req.layout_mode,
+        )
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"Preview render failed: {e}")
+    return Response(content=png, media_type="image/png",
+                    headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/system")
@@ -223,6 +267,10 @@ def enqueue_job(req: CreateJobRequest):
         font_name=req.font_name or "The Bold Font",
         bgm_type=req.bgm_type or "snowfall_ambient",
         voice_name=req.voice_name or "en-US-AndrewMultilingualNeural",
+        layout_mode=req.layout_mode or "auto",
+        caption_size=req.caption_size or 104,
+        caption_color=req.caption_color or "#FFFFFF",
+        highlight_color=req.highlight_color or "#FFE600",
     )
     pipeline_runner.launch_job_in_background(job["id"])
     return job

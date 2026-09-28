@@ -142,6 +142,10 @@ def create_job(
     font_name: str = "The Bold Font",
     bgm_type: str = "snowfall_ambient",
     voice_name: str = "en-US-AndrewMultilingualNeural",
+    layout_mode: str = "auto",
+    caption_size: int = 104,
+    caption_color: str = "#FFFFFF",
+    highlight_color: str = "#FFE600",
 ) -> Dict[str, Any]:
     """Create and persist a new job in queued state."""
     init_storage()
@@ -160,6 +164,10 @@ def create_job(
         "font_name": font_name,
         "bgm_type": bgm_type,
         "voice_name": voice_name,
+        "layout_mode": layout_mode,
+        "caption_size": caption_size,
+        "caption_color": caption_color,
+        "highlight_color": highlight_color,
         "shorts": [],
         "logs": ["[system] Job registered. Queued for GPU execution."],
         "error": None,

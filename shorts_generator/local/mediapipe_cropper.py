@@ -87,17 +87,21 @@ def crop_vertical_mediapipe(
     out_path: str,
     aspect_ratio: str = "9:16",
     smoothing_factor: float = 0.08,
+    layout_mode: str = "auto",
 ) -> str:
     """Reframe a landscape subclip into the target vertical aspect ratio.
 
-    Signature kept for backwards compatibility; ``smoothing_factor`` now tunes
-    the camera's safe-zone width instead of an EMA alpha.
+    ``layout_mode`` is one of ``auto`` (local content classifier),
+    ``track``, ``general``/``blur``, ``wide``/``fit``, or ``center``.
+    Signature kept for backwards compatibility; ``smoothing_factor`` tunes the
+    camera's safe-zone width instead of an EMA alpha.
     """
     return reframe_vertical(
         in_path,
         out_path,
         aspect_ratio=aspect_ratio,
         safe_zone_ratio=_smoothing_to_safe_zone(smoothing_factor),
+        force_layout=layout_mode,
     )
 
 

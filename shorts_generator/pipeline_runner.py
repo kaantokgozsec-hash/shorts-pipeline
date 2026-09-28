@@ -82,6 +82,10 @@ def _execute_pipeline_job(job_id: str):
     font_name = job.get("font_name", "The Bold Font")
     bgm_type = job.get("bgm_type", "snowfall_ambient")
     voice_name = job.get("voice_name", "en-US-AndrewMultilingualNeural")
+    layout_mode = job.get("layout_mode", "auto")
+    caption_size = int(job.get("caption_size", 104) or 104)
+    caption_color = job.get("caption_color", "#FFFFFF")
+    highlight_color = job.get("highlight_color", "#FFE600")
 
     data_manager.update_job(
         job_id,
@@ -219,6 +223,10 @@ def _execute_pipeline_job(job_id: str):
                 bgm_type=bgm_type,
                 font_name=font_name,
                 voice_name=voice_name,
+                layout_mode=layout_mode,
+                caption_size=caption_size,
+                caption_color=caption_color,
+                highlight_color=highlight_color,
             )
 
             rendered_shorts.append({

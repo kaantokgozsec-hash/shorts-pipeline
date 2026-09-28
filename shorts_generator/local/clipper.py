@@ -74,6 +74,10 @@ def crop_clip_local(
     bgm_type: str = "snowfall_ambient",
     font_name: str = "The Bold Font",
     voice_name: str = "en-US-AndrewMultilingualNeural",
+    layout_mode: str = "auto",
+    caption_size: int = 104,
+    caption_color: str = "#FFFFFF",
+    highlight_color: str = "#FFE600",
 ) -> str:
     """Cut, MediaPipe reframe, burn kinetic subtitles, mix subtle BGM, and prepend hyped hook intro card."""
     cut_path = out_path + ".cut.mp4"
@@ -90,12 +94,13 @@ def crop_clip_local(
         cut_subclip(source_path, start_time, end_time, cut_path)
 
         # Step 2: Scene-aware face tracking & 9:16 vertical reframe
-        print("[clip] Reframing with scene-aware virtual camera...", flush=True)
+        print(f"[clip] Reframing with scene-aware virtual camera (layout={layout_mode})...", flush=True)
         crop_vertical_mediapipe(
             cut_path,
             reframed_path,
             aspect_ratio=aspect_ratio,
             smoothing_factor=SMOOTHING_FACTOR,
+            layout_mode=layout_mode,
         )
 
         # Step 3: Kinetic Subtitle Burn-In (Dynamic font, word-level pop & highlight)
@@ -107,6 +112,9 @@ def crop_clip_local(
             subbed_path,
             headline_banner=headline_banner,
             font_name=font_name,
+            font_size=caption_size,
+            primary_color=caption_color,
+            highlight_color=highlight_color,
         )
 
         # Step 4: Layer Subtle Background Music (-24dB, lo-fi / snowfall ambient)
@@ -164,6 +172,7 @@ def crop_highlights_local(
     bgm_type: str = "snowfall_ambient",
     font_name: str = "The Bold Font",
     voice_name: str = "en-US-AndrewMultilingualNeural",
+    layout_mode: str = "auto",
 ) -> List[Dict]:
     """Process all highlights sequentially and output finalized Shorts."""
     import shutil
@@ -194,6 +203,7 @@ def crop_highlights_local(
                 bgm_type=bgm_type,
                 font_name=font_name,
                 voice_name=voice_name,
+                layout_mode=layout_mode,
             )
             results.append({**h, "clip_url": out_path})
             print(f"[clip/local] Successfully produced: {out_path}", flush=True)

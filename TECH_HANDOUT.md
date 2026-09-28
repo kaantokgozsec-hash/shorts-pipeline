@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.3.0  
+> **Document Version:** 2.4.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -100,9 +100,12 @@ To convert 16:9 widescreen into 9:16 vertical shorts without letterboxing, the e
 
 1. **Single downscaled analysis pass.** The clip is decoded once at ≤640 px wide via FFmpeg rawvideo. Per-frame HSV histograms and MediaPipe BlazeFace candidate boxes (every `REFRAME_DETECT_STRIDE` frames) are collected together.
 2. **Shot detection.** Bhattacharyya distance between consecutive histograms above `REFRAME_SCENE_THRESHOLD` marks a cut; scenes shorter than `REFRAME_SCENE_MIN` are merged. Every shot is then framed **independently**.
-3. **Per-scene layout routing.** A scene with a subject detected on ≥35% of sampled frames is `TRACK`; otherwise it is `GENERAL`. Neighbour hysteresis stops the layout blinking on busy shots.
-   * `TRACK` — face-aware vertical crop (below).
-   * `GENERAL` — the whole frame is scaled to ~42% of the output height and centred over a blurred, centre-cropped copy of itself. This is what makes animations, slide decks, gameplay and screen recordings look intentional instead of randomly cropped.
+3. **Per-scene content classification (all local).** For each shot the engine measures four cheap signals — face presence/stability/size, frame motion, Canny edge density and shot duration — and decides one of three treatments. Neighbour hysteresis stops the layout blinking on busy sequences.
+   * `TRACK` — one large, steady, near-centre face (the only case where cropping is safe). Face-aware crop with the virtual camera below.
+   * `GENERAL` — two or more steady faces (panel / interview). Foreground scaled to ~42% of the output height over a blurred bed.
+   * `WIDE` — everything else: graphics, 3D animation, slides, screen recordings, maps, action montage, crowds (3+ faces), or very short inserts. The **whole frame** is shown at full width over a blurred bed so nothing important is cropped away.
+   A face parked in the corner of an explainer, or a soldier's face inside combat B-roll, therefore no longer hijacks the crop — the shot is classified as graphics/action and the full frame is kept.
+   The operator can override the classifier at any time via the **Framing mode** control (`auto` / `track` / `wide` / `general` / `center`).
 4. **Sticky speaker tracking.** Candidates are matched to tracks by centre distance (15% of frame width, 1 s memory) with score decay, a **3× stickiness bonus** for the active speaker and a **30-frame switch cooldown**. Two faces can no longer ping-pong the frame.
 5. **Safe-zone virtual camera.** The crop window is **still** while the subject stays inside a dead zone (`REFRAME_SAFE_ZONE`, default 22% of crop width); when the subject leaves it, the camera **pans at a constant, human speed** (fast when the error is large). A large target jump must **repeat for N frames** before the camera commits, killing one-frame false detections.
 6. **Cut-snap.** On every detected scene cut the tracker resets and the camera **snaps instantly** to the new subject. There is no EMA anywhere, so the old "slow pan across the whole frame after a cut" artefact is gone.
@@ -113,7 +116,7 @@ To convert 16:9 widescreen into 9:16 vertical shorts without letterboxing, the e
       Detected Shot Boundaries (from HSV histograms)
    ┌──────────┬─────────────┬──────────────┬───────────┐
    │  Shot A  │   Shot B    │   Shot C     │  Shot D   │
-   │  TRACK   │   TRACK     │   GENERAL    │  TRACK    │
+   │  TRACK   │   TRACK     │    WIDE      │  TRACK    │
    └──────────┴─────────────┴──────────────┴───────────┘
         │            │              │             │
    safe-zone    cut -> SNAP     blurred bg     safe-zone
@@ -156,6 +159,14 @@ To convert 16:9 widescreen into 9:16 vertical shorts without letterboxing, the e
 ### 3.7. Upload Kit & Posting Metadata (`highlights.py`, `pipeline_runner.py`)
 * After the top-N clips are chosen, a second LLM pass writes a **≤60-char title**, a **description** and **5–8 hashtags** per clip.
 * Each rendered short is accompanied by `<clip>.upload.txt` and `<clip>.upload.json` sidecars containing the title, description, hashtags, hook sentence, virality reason and score — ready to paste into the upload screen.
+
+### 3.8. Studio Web UI & Live Preview (`static/index.html`, `shorts_generator/preview.py`)
+The dashboard is a single-page studio with four views (Create, Library, Settings, Guide):
+* **Create** exposes the full output recipe: clip count, aspect ratio, framing mode, camera stability, beat-synced punch-ins, caption font, caption base/highlight colour, caption size, hook narrator and background music.
+* **Studio preview** renders a real 1080x1920 still server-side (`POST /api/preview-caption`) using the same caption engine that burns the final clip, plus a schematic of the selected framing mode and the Shorts safe zones. Every style control updates it live, so the operator sees the output before spending GPU time.
+* The chosen framing mode and caption style are persisted on the job and applied during the render, so the preview matches the export.
+* **Library** shows every rendered short with its ready-to-post title, description and hashtags, and a player/download button.
+* **Settings** holds the provider keys, model, transcription device and the defaults the Create view starts from.
 
 ---
 
@@ -211,6 +222,10 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
 * `POST /api/open-folder`: Opens `output/` directly in Windows File Explorer.
 * `GET /api/media/{filename}`: Streams requested `.mp4` file using HTTP 206 Partial Content.
 
+### 5.4. Studio Preview
+* `GET /api/fonts`: Returns the caption fonts discovered in `fonts/`.
+* `POST /api/preview-caption`: Body `{font_name, font_size, primary_color, highlight_color, headline_banner, caption_text, active_word, layout_mode}` → returns a real **1080x1920 PNG** of the caption style and framing schematic. Used by the Studio preview pane; no video decode, safe to call on every slider change.
+
 ---
 
 ## 6. Directory Structure & Key Files
@@ -232,6 +247,7 @@ shorts_pipeline/
 │   ├── data_manager.py          # Thread-safe JSON state persistence
 │   ├── highlights.py            # Transcript chunking, LLM viral scoring, boundary snapping, upload kits
 │   ├── pipeline_runner.py       # Asynchronous worker thread coordinator
+│   ├── preview.py               # Server-side 1080x1920 caption/framing preview renderer
 │   └── local/
 │       ├── clipper.py           # Master clipping, staging & loudness execution loop
 │       ├── downloader.py        # yt-dlp wrapper with 1080p local caching
@@ -244,7 +260,9 @@ shorts_pipeline/
 ├── static/
 │   └── index.html               # Dark glassmorphism web dashboard UI
 ├── tests/
-│   ├── selftest_reframe.py      # Camera / tracker / scene / TRACK+GENERAL render tests
+│   ├── selftest_reframe.py      # Camera / tracker / scene / TRACK+WIDE render tests
+│   ├── selftest_classifier.py   # Content-aware layout classifier tests
+│   ├── selftest_clipper.py      # Full cut→reframe→captions→audio end-to-end test
 │   └── selftest_captions_highlights.py # Caption, snapping, re-rank, loudness tests
 ├── Launch_Shorts_Studio.bat     # 1-click Windows desktop startup launcher
 ├── run_dashboard.py             # Uvicorn dashboard launcher & browser trigger
@@ -300,6 +318,7 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **2.4.0** — Local content-aware scene classifier (TRACK / GENERAL / WIDE) so graphics, animation, screen-share and action footage keep the whole frame instead of being cropped to a stray face; corner-face guard. New corporate Studio UI with a live server-rendered 1080x1920 preview, full caption/framing customisation persisted to the job, and new `/api/fonts` + `/api/preview-caption` endpoints. Caption colour/size now configurable end-to-end.
 * **2.3.0** — Scene-aware virtual-camera reframe engine (`reframe.py`): shot detection, sticky speaker tracking, TRACK/GENERAL layouts, beat-synced punch-ins, native `sendcmd` render. Semantic karaoke captions. Sentence-boundary highlight snapping and heuristic re-ranking. Automatic upload kits (title/description/hashtags). Social loudness normalisation (−14 LUFS). 1080p ingestion. Word-level transcript JSON cache. Fixed `shutil` crash in `clipper.py`.
 * **2.2.0** — Technical architecture handout; EMA-based MediaPipe centroid cropper.
 

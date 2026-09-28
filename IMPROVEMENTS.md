@@ -1,6 +1,6 @@
 # Shorts Pipeline — Posting-Readiness Review & Upgrade Plan
 
-_Reviewed against the code on disk (not just the handout). Engine version 2.3.0._
+_Reviewed against the code on disk (not just the handout). Engine version 2.4.0._
 
 This document does three things:
 
@@ -144,6 +144,64 @@ $env:PATH = "C:\Users\Kaan\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_M
 `REFRAME_GENERAL_HEIGHT`, `REFRAME_BLUR_SIGMA`, `REFRAME_PUNCH_IN`,
 `REFRAME_PUNCH_ZOOM`, `REFRAME_PUNCH_GAP`, `REFRAME_PUNCH_PROMINENCE`,
 `REFRAME_CRF`, `REFRAME_PRESET`.
+
+---
+
+## 2b. Second pass — content-aware framing + Studio UI (v2.4.0)
+
+### The problem it fixes
+In a military documentary, talking-head shots tracked fine, but as soon as the
+edit cut to **combat footage** or a **3D animation of an ATGM**, the crop went
+to the side of the frame. Two things caused it:
+
+1. The classifier was binary — "a face was visible → crop to it". BlazeFace
+   happily detects faces **inside** combat footage, so the crop chased a
+   soldier instead of showing the action.
+2. A **presenter thumbnail in the corner** of an explainer is a perfectly
+   stable face, so a naive tracker locked onto it and cropped the graphic away.
+
+### What changed
+`reframe.py` now classifies **every shot** from local evidence only (no cloud,
+no frame uploads):
+
+| Signal | How it is measured |
+|---|---|
+| Face presence / stability / size | MediaPipe BlazeFace boxes: ratio of sampled frames with a face, median box area, std-dev of the face centre |
+| Motion | mean frame-to-frame difference on a 160 px copy |
+| Graphics vs natural | Canny edge density, compared to the clip's own median (vector graphics/UI have crisp high-contrast edges) |
+| Shot length | scene boundaries — a sub-1.3s cut is a montage insert |
+
+Decision:
+
+* **TRACK** — one large, steady, near-centre face → face-tracked crop.
+* **GENERAL** — two+ steady faces (panel) → blurred bed, side-cropped.
+* **WIDE** — everything else (graphics/animation/screen/crowds/action/short
+  inserts) → **whole frame** over a blurred bed, so nothing is cropped away.
+* **Corner-face guard** — a stable face in the corner of a graphic is ignored;
+  the graphic is the subject.
+
+The operator can override this per job with the new **Framing mode** control, so
+a documentary that the auto-pass still misreads can be forced to `Fit whole
+frame` in one click.
+
+### Studio UI (corporate rebuild)
+* Clean four-view studio (Create / Library / Settings / Guide), neutral dark
+  enterprise palette, no neon "vibe" styling.
+* **Live preview**: `POST /api/preview-caption` renders a real **1080×1920**
+  still with the actual caption engine plus a schematic of the chosen framing
+  mode and the Shorts safe zones. Every control updates it.
+* Full output control that is **persisted to the job**: framing mode, camera
+  stability, punch-ins, caption font, base/highlight colour, caption size, hook
+  narrator, BGM.
+* Library cards now surface the **ready-to-post title, description and
+  hashtags** from the upload kit.
+
+### Safety
+* The preview renderer is Pillow-only — no video decode, no shell, no network.
+* Job input is validated by Pydantic; colour/size values are clamped; unknown
+  framing modes fall back to `auto`.
+* All new code paths are wrapped so a classifier or render failure degrades to
+  a stable centre crop rather than failing the job.
 
 ---
 

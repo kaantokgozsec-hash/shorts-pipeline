@@ -3,684 +3,640 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Autonomous Shorts Studio | MediaPipe + DeepSeek 4.1</title>
+  <title>Shorts Studio — Autonomous Clip Pipeline</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg-primary: #090a0f;
-      --bg-card: rgba(18, 20, 29, 0.75);
-      --bg-card-hover: rgba(26, 30, 44, 0.85);
-      --border-color: rgba(255, 255, 255, 0.08);
-      --border-glow: rgba(0, 240, 255, 0.25);
-      --text-main: #f0f2f8;
-      --text-muted: #8b92a5;
-      --accent-cyan: #00f0ff;
-      --accent-gold: #ffd700;
-      --accent-purple: #8a2be2;
-      --accent-green: #10b981;
-      --accent-red: #ef4444;
-      --radius: 14px;
+      --bg: #0e1116;
+      --surface: #151a21;
+      --surface-2: #1b212b;
+      --surface-3: #222a36;
+      --border: #262e3b;
+      --border-strong: #334052;
+      --text: #e7ebf2;
+      --text-dim: #9aa5b8;
+      --text-faint: #6b7688;
+      --accent: #4f7cff;
+      --accent-hover: #6a90ff;
+      --accent-soft: rgba(79, 124, 255, 0.12);
+      --success: #22c55e;
+      --success-soft: rgba(34, 197, 94, 0.12);
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --radius: 10px;
+      --radius-sm: 7px;
+      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.22);
     }
-
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
     body {
-      background-color: var(--bg-primary);
-      background-image: 
-        radial-gradient(circle at 15% 15%, rgba(0, 240, 255, 0.05) 0%, transparent 40%),
-        radial-gradient(circle at 85% 85%, rgba(138, 43, 226, 0.05) 0%, transparent 40%);
-      color: var(--text-main);
-      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      display: flex;
       min-height: 100vh;
-      padding-bottom: 60px;
+      -webkit-font-smoothing: antialiased;
     }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-thumb { background: #2a3340; border-radius: 8px; border: 2px solid var(--bg); }
+    ::-webkit-scrollbar-track { background: transparent; }
 
-    /* Header */
-    header {
-      background: rgba(14, 16, 23, 0.8);
-      backdrop-filter: blur(16px);
-      border-bottom: 1px solid var(--border-color);
+    /* ---------- Sidebar ---------- */
+    .sidebar {
+      width: 248px;
+      flex-shrink: 0;
+      background: #0b0e13;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 20px 16px;
       position: sticky;
       top: 0;
-      z-index: 100;
-      padding: 16px 32px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+      height: 100vh;
     }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-    }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 0 6px 22px; }
     .brand-logo {
-      width: 38px;
-      height: 38px;
-      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
-      border-radius: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      font-size: 20px;
-      color: #000;
-      box-shadow: 0 0 20px rgba(0, 240, 255, 0.4);
+      width: 34px; height: 34px; border-radius: 9px;
+      background: linear-gradient(140deg, var(--accent), #8b5cf6);
+      display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 16px;
     }
-    .brand-title {
-      font-size: 19px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
+    .brand-name { font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
+    .brand-tag { font-size: 11px; color: var(--text-faint); font-family: 'JetBrains Mono', monospace; }
+    .nav { display: flex; flex-direction: column; gap: 3px; }
+    .nav-item {
+      display: flex; align-items: center; gap: 11px;
+      padding: 9px 11px; border-radius: var(--radius-sm);
+      color: var(--text-dim); font-weight: 500; font-size: 13.5px;
+      cursor: pointer; border: none; background: none; width: 100%; text-align: left;
+      transition: background .15s, color .15s;
     }
-    .brand-subtitle {
-      font-size: 12px;
-      color: var(--text-muted);
-      font-family: 'JetBrains Mono', monospace;
-    }
+    .nav-item:hover { background: var(--surface-2); color: var(--text); }
+    .nav-item.active { background: var(--accent-soft); color: #c9d8ff; }
+    .nav-item .ico { width: 17px; text-align: center; opacity: .9; }
+    .sidebar-foot { margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--border); }
+    .sidebar-foot .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--text-faint); margin-bottom: 6px; }
+    .sidebar-foot .val { font-size: 12px; font-family: 'JetBrains Mono', monospace; color: var(--text-dim); }
 
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 12px;
+    /* ---------- Main ---------- */
+    .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 16px 28px; border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; background: rgba(14,17,22,.85); backdrop-filter: blur(10px); z-index: 20;
     }
-    .gpu-pill {
-      background: rgba(16, 185, 129, 0.12);
-      border: 1px solid rgba(16, 185, 129, 0.3);
-      color: #34d399;
-      font-size: 12px;
-      font-family: 'JetBrains Mono', monospace;
-      padding: 6px 14px;
-      border-radius: 30px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
+    .page-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+    .page-sub { font-size: 12px; color: var(--text-faint); margin-top: 1px; }
+    .topbar-actions { display: flex; align-items: center; gap: 10px; }
+    .status-pill {
+      display: flex; align-items: center; gap: 8px; font-size: 12px;
+      font-family: 'JetBrains Mono', monospace; color: #93e6b4;
+      background: var(--success-soft); border: 1px solid rgba(34,197,94,.25);
+      padding: 6px 12px; border-radius: 999px;
     }
-    .pulse-dot {
-      width: 7px;
-      height: 7px;
-      background: #34d399;
-      border-radius: 50%;
-      box-shadow: 0 0 10px #34d399;
-      animation: pulse 2s infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(0.85); }
-    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+    .view { display: none; padding: 26px 28px 60px; }
+    .view.active { display: block; }
 
+    /* ---------- Buttons / inputs ---------- */
     .btn {
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid var(--border-color);
-      color: var(--text-main);
-      padding: 8px 16px;
-      border-radius: 9px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      transition: all 0.2s ease;
-      text-decoration: none;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+      padding: 9px 15px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 600;
+      cursor: pointer; font-family: inherit; transition: background .15s, border-color .15s, transform .1s;
+      white-space: nowrap;
     }
-    .btn-sm {
-      padding: 6px 11px;
-      font-size: 11px;
-      border-radius: 7px;
-    }
-    .btn:hover {
-      background: rgba(255, 255, 255, 0.1);
-      border-color: rgba(255, 255, 255, 0.2);
-      transform: translateY(-1px);
-    }
-    .btn-primary {
-      background: linear-gradient(135deg, #00f0ff, #0077ff);
-      color: #000;
-      font-weight: 700;
-      border: none;
-      box-shadow: 0 4px 16px rgba(0, 240, 255, 0.25);
-    }
-    .btn-primary:hover {
-      box-shadow: 0 6px 24px rgba(0, 240, 255, 0.4);
-      transform: translateY(-2px);
-    }
+    .btn:hover { background: var(--surface-3); border-color: var(--border-strong); }
+    .btn:active { transform: translateY(1px); }
+    .btn:disabled { opacity: .55; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    .btn-sm { padding: 6px 11px; font-size: 12px; }
+    .btn-ghost { background: transparent; }
+    .btn-ghost:hover { background: var(--surface-2); }
 
-    /* Container */
-    .container {
-      max-width: 1200px;
-      margin: 32px auto;
-      padding: 0 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 32px;
+    .label { font-size: 12.5px; font-weight: 600; color: var(--text-dim); margin-bottom: 6px; display: block; }
+    .hint { font-size: 11.5px; color: var(--text-faint); margin-top: 5px; line-height: 1.45; }
+    .input, .select {
+      width: 100%; background: #0d1117; border: 1px solid var(--border); color: var(--text);
+      padding: 10px 12px; border-radius: var(--radius-sm); font-size: 13.5px; font-family: inherit;
+      outline: none; transition: border-color .15s, box-shadow .15s;
     }
+    .input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .input::placeholder { color: var(--text-faint); }
+    .row { display: flex; gap: 14px; }
+    .col { flex: 1; min-width: 0; }
+    .grid-2 { display: grid; grid-template-columns: 1.15fr .85fr; gap: 22px; align-items: start; }
 
-    /* Card */
-    .card {
-      background: var(--bg-card);
-      backdrop-filter: blur(20px);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius);
-      padding: 26px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
-    }
+    /* ---------- Cards ---------- */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+    .card + .card { margin-top: 20px; }
+    .card-head { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+    .card-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .card-title .num { width: 20px; height: 20px; border-radius: 6px; background: var(--accent-soft); color: #a9c0ff; display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+    .card-body { padding: 20px; }
+    .card-body + .card-body { border-top: 1px solid var(--border); }
 
-    /* Submission Form */
-    .input-group {
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-    }
-    .url-bar {
-      display: flex;
-      gap: 12px;
-    }
-    .text-input {
-      flex: 1;
-      background: rgba(9, 10, 15, 0.85);
-      border: 1px solid var(--border-color);
-      border-radius: 10px;
-      padding: 14px 18px;
-      color: #fff;
-      font-size: 15px;
-      font-family: inherit;
-      outline: none;
-      transition: border 0.2s;
-    }
-    .text-input:focus {
-      border-color: var(--accent-cyan);
-      box-shadow: 0 0 16px rgba(0, 240, 255, 0.2);
-    }
-    .options-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 18px;
-      align-items: center;
-    }
-    .opt-label {
-      font-size: 13px;
-      color: var(--text-muted);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .select-input {
-      background: rgba(9, 10, 15, 0.85);
-      border: 1px solid var(--border-color);
-      color: #fff;
-      padding: 8px 14px;
-      border-radius: 8px;
-      font-size: 13px;
-      outline: none;
-    }
+    .option-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .toggle { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--text-dim); cursor: pointer; user-select: none; }
+    .toggle input { width: 16px; height: 16px; accent-color: var(--accent); }
 
-    /* Active Progress Card */
-    .progress-card {
-      border-color: var(--border-glow);
-      background: linear-gradient(180deg, rgba(0, 240, 255, 0.04) 0%, rgba(18, 20, 29, 0.8) 100%);
-      display: none;
+    /* ---------- Studio preview ---------- */
+    .studio { position: sticky; top: 92px; }
+    .phone {
+      position: relative; width: 100%; max-width: 330px; margin: 0 auto;
+      aspect-ratio: 9 / 16; border-radius: 22px; overflow: hidden;
+      border: 1px solid var(--border-strong); background: #05070a;
+      box-shadow: 0 20px 50px rgba(0,0,0,.45);
     }
-    .progress-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 14px;
-    }
-    .progress-title {
-      font-size: 16px;
-      font-weight: 700;
-      color: var(--accent-cyan);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .progress-percentage {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 18px;
-      font-weight: 700;
-      color: var(--accent-cyan);
-    }
-    .progress-bar-bg {
-      background: rgba(255, 255, 255, 0.08);
-      height: 10px;
-      border-radius: 6px;
-      overflow: hidden;
-      margin-bottom: 14px;
-    }
-    .progress-bar-fill {
-      background: linear-gradient(90deg, #00f0ff, #8a2be2);
-      height: 100%;
-      width: 0%;
-      transition: width 0.4s ease;
-      box-shadow: 0 0 14px rgba(0, 240, 255, 0.5);
-    }
-    .stage-text {
-      font-size: 13px;
-      color: #e2e8f0;
-      font-family: 'JetBrains Mono', monospace;
-      margin-bottom: 12px;
-    }
+    .phone img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .preview-meta { font-size: 11.5px; color: var(--text-faint); text-align: center; margin-top: 12px; font-family: 'JetBrains Mono', monospace; }
+    .swatch-row { display: flex; align-items: center; gap: 10px; }
+    input[type=color] { width: 42px; height: 34px; padding: 2px; border: 1px solid var(--border); background: #0d1117; border-radius: 6px; cursor: pointer; }
+    input[type=range] { width: 100%; accent-color: var(--accent); }
 
-    /* Terminal logs */
-    .log-terminal {
-      background: #06070a;
-      border: 1px solid rgba(255, 255, 255, 0.05);
-      border-radius: 8px;
-      padding: 12px 16px;
-      max-height: 160px;
-      overflow-y: auto;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
-      color: #94a3b8;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
+    /* ---------- Progress ---------- */
+    .progress-card { display: none; }
+    .progress-card.show { display: block; }
+    .bar { height: 8px; border-radius: 6px; background: var(--surface-3); overflow: hidden; margin: 14px 0; }
+    .bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #8b5cf6); transition: width .4s ease; }
+    .stage { font-size: 12.5px; color: var(--text-dim); font-family: 'JetBrains Mono', monospace; }
+    .logs {
+      margin-top: 12px; background: #0a0d12; border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 12px 14px; max-height: 170px; overflow-y: auto; font-family: 'JetBrains Mono', monospace;
+      font-size: 11.5px; color: #8b96a8; display: flex; flex-direction: column; gap: 3px;
     }
-    .log-line {
-      line-height: 1.5;
-    }
-    .log-line.error { color: var(--accent-red); }
+    .logs .err { color: #f87171; }
 
-    /* Shorts Gallery */
-    .gallery-title {
-      font-size: 20px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 18px;
-    }
-    .shorts-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-      gap: 24px;
-    }
-    .short-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius);
-      overflow: hidden;
-      transition: transform 0.2s, border-color 0.2s;
-      display: flex;
-      flex-direction: column;
-    }
-    .short-card:hover {
-      transform: translateY(-4px);
-      border-color: rgba(0, 240, 255, 0.3);
-    }
-    .video-wrapper {
-      position: relative;
-      background: #000;
-      width: 100%;
-      aspect-ratio: 9 / 16;
-      max-height: 480px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    video {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-    .short-body {
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      flex: 1;
-    }
-    .short-title {
-      font-size: 15px;
-      font-weight: 700;
-      line-height: 1.35;
-    }
-    .hook-badge {
-      background: rgba(255, 215, 0, 0.08);
-      border-left: 3px solid var(--accent-gold);
-      padding: 8px 12px;
-      border-radius: 4px;
-      font-size: 13px;
-      color: #fef08a;
-      line-height: 1.4;
-    }
-    .meta-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-top: auto;
-      padding-top: 10px;
-      border-top: 1px solid rgba(255, 255, 255, 0.05);
-    }
-    .score-badge {
-      background: rgba(0, 240, 255, 0.1);
-      color: var(--accent-cyan);
-      padding: 3px 8px;
-      border-radius: 12px;
-      font-weight: 700;
-      font-family: 'JetBrains Mono', monospace;
-    }
+    /* ---------- Library ---------- */
+    .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; }
+    .short-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; transition: border-color .15s, transform .15s; }
+    .short-card:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .video-wrapper { background: #000; aspect-ratio: 9/16; max-height: 460px; }
+    video { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .short-body { padding: 16px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+    .short-title { font-size: 14px; font-weight: 700; line-height: 1.35; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 5px; }
+    .badge-banner { background: var(--accent-soft); color: #a9c0ff; }
+    .badge-score { background: var(--success-soft); color: #7ee2a3; font-family: 'JetBrains Mono', monospace; }
+    .quote { border-left: 3px solid var(--border-strong); padding: 6px 10px; font-size: 12.5px; color: var(--text-dim); line-height: 1.45; }
+    .kit { background: #0d1117; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; font-size: 12px; }
+    .kit .k { color: var(--text-faint); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 3px; }
+    .kit .tags { color: #8ab4ff; margin-top: 6px; word-break: break-word; }
+    .meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-faint); }
+    .empty { text-align: center; color: var(--text-faint); padding: 70px 20px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
 
-    /* Modal */
-    .modal-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.75);
-      backdrop-filter: blur(8px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 200;
-      padding: 20px;
-    }
-    .modal-card {
-      background: #11131c;
-      border: 1px solid var(--border-color);
-      border-radius: 16px;
-      width: 100%;
-      max-width: 600px;
-      padding: 28px;
-      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-    .modal-title {
-      font-size: 20px;
-      font-weight: 700;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .close-btn {
-      background: none;
-      border: none;
-      color: var(--text-muted);
-      font-size: 20px;
-      cursor: pointer;
-    }
-    .field-group {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-    .field-label {
-      font-size: 13px;
-      font-weight: 600;
-      color: #cbd5e1;
-    }
-    .field-desc {
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-
-    /* Toast */
+    /* ---------- Misc ---------- */
+    .banner { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius-sm); font-size: 12.5px; line-height: 1.5; }
+    .banner-info { background: var(--accent-soft); border: 1px solid rgba(79,124,255,.25); color: #bcd0ff; }
+    .banner-warn { background: rgba(245,158,11,.1); border: 1px solid rgba(245,158,11,.25); color: #f6cf8c; }
+    .banner-ok { background: var(--success-soft); border: 1px solid rgba(34,197,94,.25); color: #9fe6bd; }
+    .banner-err { background: rgba(239,68,68,.1); border: 1px solid rgba(239,68,68,.25); color: #fca5a5; }
+    .divider { height: 1px; background: var(--border); margin: 4px 0; }
+    .kbd { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; background: var(--surface-3); padding: 2px 6px; border-radius: 5px; color: #c9d2e3; }
+    .guide h3 { font-size: 14px; margin: 18px 0 6px; }
+    .guide p, .guide li { color: var(--text-dim); line-height: 1.65; font-size: 13px; }
+    .guide ul { padding-left: 18px; }
     .toast {
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      background: #10b981;
-      color: #000;
-      font-weight: 700;
-      padding: 12px 22px;
-      border-radius: 10px;
-      box-shadow: 0 8px 24px rgba(16, 185, 129, 0.4);
-      display: none;
-      z-index: 300;
-      font-size: 14px;
+      position: fixed; bottom: 22px; right: 22px; background: var(--surface-3); border: 1px solid var(--border-strong);
+      color: var(--text); padding: 12px 18px; border-radius: var(--radius-sm); box-shadow: var(--shadow);
+      display: none; z-index: 400; font-size: 13px; font-weight: 500; max-width: 420px;
+    }
+    .toast.show { display: block; }
+    .toast.ok { border-color: rgba(34,197,94,.4); }
+    .toast.bad { border-color: rgba(239,68,68,.4); }
+
+    @media (max-width: 1080px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      .studio { position: static; }
+    }
+    @media (max-width: 820px) {
+      .sidebar { width: 68px; padding: 16px 10px; }
+      .brand-text, .nav-item span:last-child, .sidebar-foot { display: none; }
+      .nav-item { justify-content: center; }
+      .option-grid { grid-template-columns: 1fr; }
     }
   </style>
 </head>
 <body>
 
-  <!-- Header -->
-  <header>
+  <!-- Sidebar -->
+  <aside class="sidebar">
     <div class="brand">
-      <div class="brand-logo">⚡</div>
+      <div class="brand-logo">S</div>
+      <div class="brand-text">
+        <div class="brand-name">Shorts Studio</div>
+        <div class="brand-tag">LOCAL · v2.3</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="create" onclick="switchView('create')"><span class="ico">◧</span><span>Create</span></button>
+      <button class="nav-item" data-view="library" onclick="switchView('library')"><span class="ico">▤</span><span>Library</span></button>
+      <button class="nav-item" data-view="settings" onclick="switchView('settings')"><span class="ico">⚙</span><span>Settings</span></button>
+      <button class="nav-item" data-view="guide" onclick="switchView('guide')"><span class="ico">◈</span><span>Guide</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="lbl">Engine</div>
+      <div class="val" id="currentEngineLabel">—</div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <div class="main">
+    <div class="topbar">
       <div>
-        <div class="brand-title">AUTONOMOUS SHORTS STUDIO</div>
-        <div class="brand-subtitle">MediaPipe BlazeFace · Captacity · DeepSeek 4.1 Flash</div>
+        <div class="page-title" id="pageTitle">Create</div>
+        <div class="page-sub" id="pageSub">Turn a long video into vertically framed shorts</div>
+      </div>
+      <div class="topbar-actions">
+        <div class="status-pill"><span class="dot"></span><span id="gpuText">Checking GPU…</span></div>
+        <button class="btn btn-ghost btn-sm" onclick="openOutputFolder()">Open output</button>
       </div>
     </div>
-    <div class="header-actions">
-      <div class="gpu-pill" id="gpuPill">
-        <span class="pulse-dot"></span>
-        <span id="gpuText">Checking GPU...</span>
-      </div>
-      <button class="btn" onclick="openOutputFolder()">📂 Open Output Folder</button>
-      <button class="btn" onclick="openSettingsModal()">⚙️ Settings & API Keys</button>
-      <button class="btn" onclick="openInfoModal()">ℹ️ Operations Guide</button>
-    </div>
-  </header>
 
-  <div class="container">
+    <!-- ============ CREATE ============ -->
+    <section class="view active" id="view-create">
+      <div class="grid-2">
 
-    <!-- Video Creation Card -->
-    <div class="card">
-      <div class="input-group">
-        <div class="url-bar">
-          <input 
-            type="text" 
-            id="urlInput" 
-            class="text-input" 
-            placeholder="Paste YouTube Video URL (or local file path, e.g. C:\Videos\podcast.mp4)..."
-            autocomplete="off"
-          >
-          <button class="btn btn-primary" id="startBtn" onclick="submitClippingJob()">
-            ⚡ Run AI Clipping Pipeline
+        <!-- Left: configuration -->
+        <div>
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="num">1</span> Source</div></div>
+            <div class="card-body">
+              <label class="label">Video source</label>
+              <input type="text" id="urlInput" class="input" autocomplete="off"
+                     placeholder="YouTube URL, or a local path (e.g. C:\Videos\podcast.mp4)">
+              <div class="hint">Long-form podcasts, interviews, documentaries and webinars work best.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="num">2</span> Output</div></div>
+            <div class="card-body">
+              <div class="option-grid">
+                <div>
+                  <label class="label">Number of clips</label>
+                  <select id="numClipsInput" class="select">
+                    <option value="1">1 short</option>
+                    <option value="3" selected>3 shorts</option>
+                    <option value="5">5 shorts</option>
+                    <option value="8">8 shorts</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="label">Aspect ratio</label>
+                  <select id="aspectRatioInput" class="select">
+                    <option value="9:16" selected>9:16 — Shorts / Reels / TikTok</option>
+                    <option value="4:5">4:5 — feed post</option>
+                    <option value="1:1">1:1 — square</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="num">3</span> Framing</div>
+            </div>
+            <div class="card-body">
+              <label class="label">Framing mode</label>
+              <select id="layoutModeInput" class="select" onchange="onStyleChange()">
+                <option value="auto" selected>Auto — detect shot type per scene (recommended)</option>
+                <option value="track">Track speaker — always crop to the face</option>
+                <option value="wide">Fit whole frame — show everything (blurred bed)</option>
+                <option value="general">Blurred background — group / panel shots</option>
+                <option value="center">Center crop — fixed, no tracking</option>
+              </select>
+              <div class="hint" id="layoutHint">Auto studies each shot locally and picks the right treatment: a talking head gets a tracked face crop; animation, screen-share, graphics and action footage keep the whole frame so nothing important is cut off.</div>
+            </div>
+            <div class="card-body">
+              <div class="row">
+                <div class="col">
+                  <label class="label">Camera stability <span id="smoothingValue" class="kbd">0.08</span></label>
+                  <input type="range" id="smoothingRange" min="0.02" max="0.30" step="0.01" value="0.08" oninput="onSmoothingInput(this.value)">
+                  <div class="hint">Lower follows the speaker more tightly; higher is calmer.</div>
+                  <input type="hidden" id="setSmoothing" value="0.08">
+                </div>
+                <div class="col" style="display:flex;align-items:flex-end;padding-bottom:6px;">
+                  <label class="toggle"><input type="checkbox" id="punchInInput" checked> Beat-synced punch-ins</label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="num">4</span> Captions &amp; audio</div></div>
+            <div class="card-body">
+              <div class="option-grid">
+                <div>
+                  <label class="label">Caption font</label>
+                  <select id="fontInput" class="select" onchange="onStyleChange()"></select>
+                </div>
+                <div>
+                  <label class="label">Hook narrator</label>
+                  <select id="voiceInput" class="select">
+                    <option value="en-US-AndrewMultilingualNeural" selected>Andrew — hyped</option>
+                    <option value="en-US-BrianMultilingualNeural">Brian — storyteller</option>
+                    <option value="en-US-ChristopherNeural">Christopher — documentary</option>
+                    <option value="en-US-GuyNeural">Guy — casual</option>
+                    <option value="en-US-AvaMultilingualNeural">Ava — female hyped</option>
+                    <option value="none">None — no voiceover hook</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="row">
+                <div class="col">
+                  <label class="label">Base colour</label>
+                  <div class="swatch-row">
+                    <input type="color" id="captionColorInput" value="#ffffff" oninput="onStyleChange()">
+                    <span class="hint" style="margin:0;">Inactive words</span>
+                  </div>
+                </div>
+                <div class="col">
+                  <label class="label">Highlight colour</label>
+                  <div class="swatch-row">
+                    <input type="color" id="highlightColorInput" value="#ffe600" oninput="onStyleChange()">
+                    <span class="hint" style="margin:0;">Spoken word</span>
+                  </div>
+                </div>
+              </div>
+              <div style="margin-top:16px;">
+                <label class="label">Caption size <span id="capSizeValue" class="kbd">104px</span></label>
+                <input type="range" id="captionSizeInput" min="64" max="140" step="2" value="104" oninput="onCapSizeInput(this.value)">
+              </div>
+            </div>
+            <div class="card-body">
+              <label class="label">Background music</label>
+              <div class="row" style="align-items:flex-start;">
+                <select id="bgmInput" class="select" style="flex:1;"></select>
+                <button type="button" class="btn btn-sm" onclick="openBgmFolder()">Open folder</button>
+                <label class="btn btn-sm" style="cursor:pointer;">Upload
+                  <input type="file" id="bgmFileInput" accept=".mp3,.wav,.m4a,.aac,.ogg" style="display:none" onchange="uploadBgmFile(this)">
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <button class="btn btn-primary" id="startBtn" style="width:100%;padding:13px;font-size:14px;margin-top:20px;" onclick="submitClippingJob()">
+            Run pipeline
           </button>
         </div>
-        <div class="options-row">
-          <label class="opt-label">
-            Clips Count:
-            <select id="numClipsInput" class="select-input">
-              <option value="1">1 Short</option>
-              <option value="3" selected>3 Shorts</option>
-              <option value="5">5 Shorts</option>
-            </select>
-          </label>
-          <label class="opt-label">
-            Aspect Ratio:
-            <select id="aspectRatioInput" class="select-input">
-              <option value="9:16" selected>9:16 Vertical (Shorts/Reels)</option>
-              <option value="1:1">1:1 Square</option>
-            </select>
-          </label>
-          <label class="opt-label">
-            Caption Font:
-            <select id="fontInput" class="select-input">
-              <option value="The Bold Font" selected>The Bold Font (Alex Hormozi)</option>
-              <option value="Anton">Anton (Viral TikTok)</option>
-              <option value="Bebas Neue">Bebas Neue (Clean Tall)</option>
-              <option value="Montserrat">Montserrat Black (Minimal)</option>
-              <option value="Bangers">Bangers (MrBeast Comic)</option>
-            </select>
-          </label>
-          <label class="opt-label">
-            Hook Voice:
-            <select id="voiceInput" class="select-input">
-              <option value="en-US-AndrewMultilingualNeural" selected>⚡ Andrew (+40% Hyped TikTok)</option>
-              <option value="en-US-BrianMultilingualNeural">🔥 Brian (+40% Storyteller)</option>
-              <option value="en-US-ChristopherNeural">🎙️ Christopher (+40% Mystery/Doc)</option>
-              <option value="en-US-GuyNeural">🗣️ Guy (+40% Casual Fast)</option>
-              <option value="en-US-AvaMultilingualNeural">✨ Ava (+40% Female Hyped)</option>
-              <option value="none">🚫 None (No Voiceover Hook)</option>
-            </select>
-          </label>
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <label class="opt-label">
-              BGM Audio:
-              <select id="bgmInput" class="select-input">
-                <option value="snowfall_ambient" selected>Snowfall Reverb Piano (#1 Trending)</option>
-                <option value="subtle_lofi">Subtle Lo-Fi Chill Beat</option>
-                <option value="none">None (Add Sound in YouTube App)</option>
-              </select>
-            </label>
-            <button type="button" class="btn btn-sm" onclick="openBgmFolder()" title="Open assets/bgm in Windows Explorer to drop your MP3 files">
-              📂 MP3 Folder
-            </button>
-            <label class="btn btn-sm" style="cursor: pointer;" title="Upload your own viral MP3 audio track directly">
-              ⬆️ Upload MP3
-              <input type="file" id="bgmFileInput" accept=".mp3,.wav,.m4a,.aac,.ogg" style="display: none;" onchange="uploadBgmFile(this)">
-            </label>
+
+        <!-- Right: live studio preview -->
+        <div class="studio">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">Studio preview</div>
+              <span class="badge badge-banner" id="previewBadge">auto</span>
+            </div>
+            <div class="card-body">
+              <div class="phone"><img id="previewImg" alt="Caption and framing preview"></div>
+              <div class="preview-meta" id="previewMeta">1080 × 1920 · live</div>
+            </div>
+            <div class="card-body">
+              <label class="label">Sample caption</label>
+              <input type="text" id="sampleTextInput" class="input" value="this one change fixed everything" oninput="onStyleChange()">
+              <label class="label" style="margin-top:14px;">Headline banner</label>
+              <input type="text" id="bannerTextInput" class="input" value="NOBODY TELLS YOU" oninput="onStyleChange()">
+              <label class="label" style="margin-top:14px;">Highlighted word index <span id="activeWordValue" class="kbd">3</span></label>
+              <input type="range" id="activeWordInput" min="0" max="6" step="1" value="3" oninput="onStyleChange()">
+            </div>
           </div>
-          <label class="opt-label">
-            Engine:
-            <span style="color: var(--accent-cyan); font-family: 'JetBrains Mono', monospace; font-size: 12px;" id="currentEngineLabel">
-              DeepSeek 4.1 Flash (CUDA RTX 4050)
-            </span>
-          </label>
+          <div class="card">
+            <div class="card-body">
+              <div class="banner banner-info">
+                <div>
+                  <strong>What you see is what renders.</strong> This still is produced by the same caption
+                  engine that burns the final clip. Framing mode, font, colours and size are applied to the job.
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-    </div>
 
-    <!-- Active Job Processing Card (Resilient across F5) -->
-    <div class="card progress-card" id="activeJobCard">
-      <div class="progress-header">
-        <div class="progress-title" id="activeJobTitle">
-          <span>⚡ Processing Video...</span>
+      <!-- Active job -->
+      <div class="card progress-card" id="activeJobCard" style="margin-top:22px;">
+        <div class="card-head">
+          <div class="card-title"><span id="activeJobTitle">Processing…</span></div>
+          <span class="badge badge-score" id="activeProgressPct">0%</span>
         </div>
-        <div class="progress-percentage" id="activeProgressPct">0%</div>
-      </div>
-      <div class="progress-bar-bg">
-        <div class="progress-bar-fill" id="progressBarFill"></div>
-      </div>
-      <div class="stage-text" id="activeStageText">Initializing...</div>
-      
-      <div class="log-terminal" id="activeLogTerminal">
-        <div class="log-line">[system] Listening for GPU pipeline events...</div>
-      </div>
-    </div>
-
-    <!-- Generated Shorts Gallery -->
-    <div>
-      <div class="gallery-title">
-        <span>🎬 Generated Shorts Library</span>
-        <button class="btn" style="font-size: 12px; padding: 4px 10px;" onclick="loadJobs()">🔄 Refresh</button>
-      </div>
-      <div class="shorts-grid" id="shortsGrid">
-        <!-- Rendered dynamically -->
-      </div>
-      <div id="emptyGallery" style="text-align: center; color: var(--text-muted); padding: 48px; font-size: 14px; border: 1px dashed var(--border-color); border-radius: 12px; display: none;">
-        No shorts produced yet. Paste a video URL or local file above to start!
-      </div>
-    </div>
-
-  </div>
-
-  <!-- Settings & API Key Modal -->
-  <div class="modal-overlay" id="settingsModal">
-    <div class="modal-card">
-      <div class="modal-title">
-        <span>⚙️ Pipeline Settings & API Keys</span>
-        <button class="close-btn" onclick="closeSettingsModal()">×</button>
-      </div>
-
-      <div class="field-group">
-        <label class="field-label">LLM Provider</label>
-        <select id="setProvider" class="select-input" onchange="toggleProviderFields()">
-          <option value="deepseek">DeepSeek / OpenCode Go Key ($0.43/1M tokens)</option>
-          <option value="gemini">Google Gemini Flash</option>
-          <option value="openai">OpenAI (GPT-4o-mini)</option>
-        </select>
-      </div>
-
-      <!-- DeepSeek / OpenCode settings -->
-      <div id="deepseekFields" class="field-group">
-        <label class="field-label">OpenCode / DeepSeek API Key</label>
-        <input type="password" id="setDeepseekKey" class="text-input" placeholder="sk-...">
-        <span class="field-desc">Paste your OpenCode Go or DeepSeek API key here. Saved permanently to disk.</span>
-
-        <label class="field-label" style="margin-top: 10px;">Model Name</label>
-        <input type="text" id="setDeepseekModel" class="text-input" placeholder="deepseek-4.1-flash" value="deepseek-4.1-flash">
-        <span class="field-desc">Default: deepseek-4.1-flash or deepseek-chat</span>
-
-        <label class="field-label" style="margin-top: 10px;">Base URL</label>
-        <input type="text" id="setDeepseekBaseUrl" class="text-input" placeholder="https://api.deepseek.com" value="https://api.deepseek.com">
-        <span class="field-desc">Default: https://api.deepseek.com (or your custom OpenCode Go proxy URL)</span>
-      </div>
-
-      <!-- Gemini settings -->
-      <div id="geminiFields" class="field-group" style="display: none;">
-        <label class="field-label">Gemini API Key</label>
-        <input type="password" id="setGeminiKey" class="text-input" placeholder="AIzaSy...">
-      </div>
-
-      <div class="field-group">
-        <label class="field-label">Whisper Device & Hardware</label>
-        <select id="setWhisperDevice" class="select-input">
-          <option value="cuda" selected>CUDA (Local RTX 4050 GPU)</option>
-          <option value="cpu">CPU Only</option>
-        </select>
-      </div>
-
-      <div class="field-group">
-        <label class="field-label">Virtual Camera Stability (Reframe Safe Zone)</label>
-        <input type="number" id="setSmoothing" class="text-input" step="0.01" min="0.02" max="0.30" value="0.08">
-        <span class="field-desc">0.08 = balanced tracking. Lower = camera follows the speaker tightly (more motion); Higher = calmer, wider dead zone (less motion). Scene cuts always snap instantly.</span>
-      </div>
-
-      <div id="testResultBox" style="display: none; padding: 10px 14px; border-radius: 8px; font-size: 13px; font-family: 'JetBrains Mono', monospace; line-height: 1.4;"></div>
-
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
-        <button class="btn" style="border-color: rgba(0, 240, 255, 0.4); color: var(--accent-cyan);" onclick="testApiConnection()" id="testBtn">🔌 Test API Connection</button>
-        <div style="display: flex; gap: 12px;">
-          <button class="btn" onclick="closeSettingsModal()">Cancel</button>
-          <button class="btn btn-primary" onclick="saveSettings()">💾 Save Permanently</button>
+        <div class="card-body">
+          <div class="bar"><div class="bar-fill" id="progressBarFill"></div></div>
+          <div class="stage" id="activeStageText">Initialising…</div>
+          <div class="logs" id="activeLogTerminal"><div>[system] Listening for pipeline events…</div></div>
         </div>
       </div>
-    </div>
-  </div>
+    </section>
 
-  <!-- Info Guide Modal -->
-  <div class="modal-overlay" id="infoModal">
-    <div class="modal-card" style="max-width: 700px;">
-      <div class="modal-title">
-        <span>ℹ️ Operations & Architecture Guide</span>
-        <button class="close-btn" onclick="closeInfoModal()">×</button>
+    <!-- ============ LIBRARY ============ -->
+    <section class="view" id="view-library">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
+        <div>
+          <div class="page-title" style="font-size:15px;">Generated shorts</div>
+          <div class="page-sub" id="libraryCount">—</div>
+        </div>
+        <button class="btn btn-sm" onclick="loadJobs()">Refresh</button>
       </div>
-      <div style="font-size: 14px; line-height: 1.6; color: #cbd5e1; display: flex; flex-direction: column; gap: 14px;">
-        <p><strong>1. Zero Cloud Bills:</strong> All heavy media tasks (Whisper audio transcription, scene-aware virtual-camera reframing, 9:16 vertical cropping, and kinetic subtitles) run 100% locally on your NVIDIA GPU. The reframe engine detects shots, snaps the framing on every cut, tracks the active speaker with a sticky lock, and automatically switches to a blurred-background layout for footage with no face (animation, slides, gameplay, screen recordings).</p>
-        <p><strong>2. F5 Refresh Resilience:</strong> When you start a job, it executes in a persistent background worker thread and records progress to disk (<code>data/jobs.json</code>). You can refresh the page, close your browser, or restart without losing job progress.</p>
-        <p><strong>3. OpenCode / DeepSeek Key:</strong> Paste your key in Settings. The pipeline hits DeepSeek's structured JSON API to locate viral hooks for under $0.01 per run.</p>
-        <p><strong>4. Output Folder:</strong> All finalized 1080x1920 vertical shorts are saved directly to <code>C:\Users\Kaan\Desktop\shorts_pipeline\output\</code>. Each clip also gets an <code>.upload.txt</code> / <code>.upload.json</code> sidecar with a ready-to-post title, description, hashtags and viral score.</p>
-        <p><strong>5. Automation with n8n:</strong> You can trigger jobs headlessly from n8n by sending an HTTP POST request to <code>http://127.0.0.1:8555/api/jobs</code>.</p>
-        <p><strong>6. YouTube Shorts Music & 60s Copyright Rules:</strong> YouTube licenses commercial songs exclusively via the in-app <em>"Add Sound"</em> library on videos under 60 seconds. If commercial music is pre-burned into the MP4 file before uploading, YouTube Content ID can flag or demonetize it regardless of length. For 100% safety: use royalty-free ambient beats from our library, your own non-copyrighted tracks via the MP3 folder, or select <code>None (Add Sound in YouTube App)</code> and add trending sounds directly in YouTube at 5% volume.</p>
-      </div>
-      <div style="display: flex; justify-content: flex-end; margin-top: 12px;">
-        <button class="btn btn-primary" onclick="closeInfoModal()">Understood</button>
-      </div>
-    </div>
-  </div>
+      <div class="gallery" id="shortsGrid"></div>
+      <div id="emptyGallery" class="empty">No shorts yet. Create one from the <strong>Create</strong> tab.</div>
+    </section>
 
-  <!-- Toast Notification -->
-  <div class="toast" id="toast">Settings Saved Successfully!</div>
+    <!-- ============ SETTINGS ============ -->
+    <section class="view" id="view-settings">
+      <div class="card" style="max-width:680px;">
+        <div class="card-head"><div class="card-title">Model &amp; API keys</div></div>
+        <div class="card-body">
+          <label class="label">LLM provider</label>
+          <select id="setProvider" class="select" onchange="toggleProviderFields()">
+            <option value="deepseek">DeepSeek / OpenCode</option>
+            <option value="gemini">Google Gemini</option>
+            <option value="openai">OpenAI</option>
+          </select>
+
+          <div id="deepseekFields" style="margin-top:16px;">
+            <label class="label">API key</label>
+            <input type="password" id="setDeepseekKey" class="input" placeholder="sk-…">
+            <label class="label" style="margin-top:14px;">Model</label>
+            <input type="text" id="setDeepseekModel" class="input" value="deepseek-4.1-flash">
+            <label class="label" style="margin-top:14px;">Base URL</label>
+            <input type="text" id="setDeepseekBaseUrl" class="input" value="https://api.deepseek.com">
+          </div>
+          <div id="geminiFields" style="margin-top:16px;display:none;">
+            <label class="label">Gemini API key</label>
+            <input type="password" id="setGeminiKey" class="input" placeholder="AIza…">
+          </div>
+        </div>
+        <div class="card-body">
+          <label class="label">Transcription device</label>
+          <select id="setWhisperDevice" class="select">
+            <option value="cuda">CUDA (GPU)</option>
+            <option value="cpu">CPU</option>
+          </select>
+        </div>
+        <div class="card-body" style="display:flex;justify-content:space-between;align-items:center;">
+          <button class="btn" id="testBtn" onclick="testApiConnection()">Test connection</button>
+          <button class="btn btn-primary" onclick="saveSettings()">Save</button>
+        </div>
+        <div class="card-body" id="testResultBox" style="display:none;"></div>
+      </div>
+    </section>
+
+    <!-- ============ GUIDE ============ -->
+    <section class="view" id="view-guide">
+      <div class="card guide" style="max-width:760px;">
+        <div class="card-head"><div class="card-title">How the pipeline works</div></div>
+        <div class="card-body">
+          <h3>1 · Frame selection</h3>
+          <p>Every short is cut to start and end on complete sentences, then the reframe engine analyses the clip in one downscaled pass. It finds shot boundaries, tracks faces, and measures motion and edge detail.</p>
+
+          <h3>2 · Framing modes</h3>
+          <ul>
+            <li><strong>Auto</strong> — each shot is classified. A single steady speaker is framed with a tracked crop; animation, slides, screen recordings, chaotic footage and shots with many faces keep the whole frame over a blurred bed.</li>
+            <li><strong>Track</strong> — force a face-tracked crop on every shot.</li>
+            <li><strong>Fit</strong> — force the whole frame to be visible.</li>
+            <li><strong>Blurred background</strong> — group and panel shots.</li>
+            <li><strong>Center</strong> — a fixed centred crop, no tracking.</li>
+          </ul>
+
+          <h3>3 · Captions, audio, output</h3>
+          <p>Word-level captions are chunked by sentence, punctuation and reading speed, then burned with a karaoke highlight. The hook narrator adds a short intro card, background music is mixed low, and the finished audio is normalised to −14 LUFS for social. Each clip is saved to <span class="kbd">output/</span> with a matching <span class="kbd">.upload.txt</span> posting kit.</p>
+
+          <h3>Music &amp; copyright</h3>
+          <p class="hint">Pre-burned commercial music can be claimed by Content ID. For safety, use the royalty-free tracks in the library, or select <em>None</em> and add the trending sound inside the YouTube app at 5–10%.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="toast" id="toast"></div>
+  </div>
 
   <script>
+    const PAGE_META = {
+      create: ['Create', 'Turn a long video into vertically framed shorts'],
+      library: ['Library', 'All rendered shorts and their posting kits'],
+      settings: ['Settings', 'Models, keys and hardware'],
+      guide: ['Guide', 'How framing, captions and output work'],
+    };
     let activeJobId = null;
     let pollInterval = null;
+    let previewUrl = null;
+    let previewTimer = null;
 
-    // On Load
     window.addEventListener('DOMContentLoaded', () => {
       fetchSystemStatus();
+      loadFonts();
       loadSettings();
       loadBgmTracks();
       loadJobs();
+      onStyleChange(true);
     });
 
+    /* ---------- Views ---------- */
+    function switchView(name) {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.getElementById('view-' + name).classList.add('active');
+      document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === name));
+      const meta = PAGE_META[name] || PAGE_META.create;
+      document.getElementById('pageTitle').innerText = meta[0];
+      document.getElementById('pageSub').innerText = meta[1];
+    }
+
+    /* ---------- System ---------- */
     async function fetchSystemStatus() {
       try {
         const res = await fetch('/api/system');
-        const data = await res.json();
-        const text = data.gpu_name ? `${data.gpu_name} (CUDA Active)` : 'CPU Mode';
-        document.getElementById('gpuText').innerText = text;
+        const d = await res.json();
+        document.getElementById('gpuText').innerText = d.gpu_name ? `${d.gpu_name}` : 'CPU mode';
       } catch (e) {
-        document.getElementById('gpuText').innerText = 'RTX 4050 Active';
+        document.getElementById('gpuText').innerText = 'Local engine';
       }
     }
 
+    /* ---------- Fonts ---------- */
+    async function loadFonts() {
+      const sel = document.getElementById('fontInput');
+      try {
+        const res = await fetch('/api/fonts');
+        const d = await res.json();
+        sel.innerHTML = '';
+        (d.fonts || []).forEach(f => {
+          const o = document.createElement('option');
+          o.value = f.name; o.innerText = f.name;
+          sel.appendChild(o);
+        });
+        if (!sel.options.length) {
+          ['The Bold Font', 'Anton', 'Bebas Neue', 'Bangers'].forEach(n => {
+            const o = document.createElement('option'); o.value = n; o.innerText = n; sel.appendChild(o);
+          });
+        }
+      } catch (e) {
+        ['The Bold Font', 'Anton', 'Bebas Neue', 'Bangers'].forEach(n => {
+          const o = document.createElement('option'); o.value = n; o.innerText = n; sel.appendChild(o);
+        });
+      }
+      onStyleChange(true);
+    }
+
+    /* ---------- Live preview ---------- */
+    function onSmoothingInput(v) {
+      document.getElementById('smoothingValue').innerText = Number(v).toFixed(2);
+      document.getElementById('setSmoothing').value = v;
+    }
+    function onCapSizeInput(v) {
+      document.getElementById('capSizeValue').innerText = v + 'px';
+      onStyleChange();
+    }
+    function onStyleChange(immediate) {
+      const badge = document.getElementById('previewBadge');
+      const mode = document.getElementById('layoutModeInput').value;
+      badge.innerText = mode;
+      const hints = {
+        auto: 'Auto studies each shot locally and picks the right treatment: a talking head gets a tracked face crop; animation, screen-share, graphics and action footage keep the whole frame so nothing important is cut off.',
+        track: 'Every shot is cropped to the largest stable face.',
+        wide: 'The whole 16:9 frame is shown at full width over a blurred bed. Nothing is cropped away.',
+        general: 'The frame is enlarged and centred over a blurred bed — good for two-person panels.',
+        center: 'A fixed centred 9:16 crop with no tracking at all.',
+      };
+      document.getElementById('layoutHint').innerText = hints[mode] || hints.auto;
+      const aw = document.getElementById('activeWordInput');
+      document.getElementById('activeWordValue').innerText = aw.value;
+      if (immediate) { renderPreview(); return; }
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(renderPreview, 260);
+    }
+    async function renderPreview() {
+      const payload = {
+        font_name: document.getElementById('fontInput').value || 'The Bold Font',
+        font_size: parseInt(document.getElementById('captionSizeInput').value, 10) || 104,
+        primary_color: document.getElementById('captionColorInput').value,
+        highlight_color: document.getElementById('highlightColorInput').value,
+        headline_banner: document.getElementById('bannerTextInput').value,
+        caption_text: document.getElementById('sampleTextInput').value || 'your captions look like this',
+        active_word: parseInt(document.getElementById('activeWordInput').value, 10) || 0,
+        layout_mode: document.getElementById('layoutModeInput').value,
+      };
+      try {
+        const res = await fetch('/api/preview-caption', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        });
+        if (!res.ok) return;
+        const blob = await res.blob();
+        const img = document.getElementById('previewImg');
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = URL.createObjectURL(blob);
+        img.src = previewUrl;
+        document.getElementById('previewMeta').innerText =
+          `${payload.layout_mode} · ${payload.font_name} · ${payload.font_size}px`;
+      } catch (e) { /* preview is best-effort */ }
+    }
+
+    /* ---------- Settings ---------- */
     async function loadSettings() {
       try {
         const res = await fetch('/api/settings');
@@ -691,22 +647,22 @@
         document.getElementById('setDeepseekBaseUrl').value = s.deepseek_base_url || 'https://api.deepseek.com';
         document.getElementById('setGeminiKey').value = s.gemini_api_key || '';
         document.getElementById('setWhisperDevice').value = s.whisper_device || 'cuda';
-        document.getElementById('setSmoothing').value = s.smoothing_factor || 0.08;
-
-        document.getElementById('currentEngineLabel').innerText = 
-          `${s.deepseek_model || 'deepseek-4.1-flash'} (${s.whisper_device.toUpperCase()})`;
+        const sm = s.smoothing_factor || 0.08;
+        document.getElementById('smoothingRange').value = sm;
+        document.getElementById('setSmoothing').value = sm;
+        document.getElementById('smoothingValue').innerText = Number(sm).toFixed(2);
+        if (s.default_aspect_ratio) document.getElementById('aspectRatioInput').value = s.default_aspect_ratio;
+        if (s.default_num_clips) document.getElementById('numClipsInput').value = String(s.default_num_clips);
+        if (s.default_layout_mode) document.getElementById('layoutModeInput').value = s.default_layout_mode;
+        document.getElementById('currentEngineLabel').innerText = (s.deepseek_model || 'deepseek-4.1-flash');
         toggleProviderFields();
-      } catch (e) {
-        console.error('Failed to load settings:', e);
-      }
+      } catch (e) { console.error('loadSettings', e); }
     }
-
     function toggleProviderFields() {
       const p = document.getElementById('setProvider').value;
-      document.getElementById('deepseekFields').style.display = p === 'deepseek' ? 'flex' : 'none';
-      document.getElementById('geminiFields').style.display = p === 'gemini' ? 'flex' : 'none';
+      document.getElementById('deepseekFields').style.display = p === 'deepseek' ? 'block' : 'none';
+      document.getElementById('geminiFields').style.display = p === 'gemini' ? 'block' : 'none';
     }
-
     async function saveSettings() {
       const payload = {
         llm_provider: document.getElementById('setProvider').value,
@@ -715,115 +671,111 @@
         deepseek_base_url: document.getElementById('setDeepseekBaseUrl').value.trim(),
         gemini_api_key: document.getElementById('setGeminiKey').value.trim(),
         whisper_device: document.getElementById('setWhisperDevice').value,
-        smoothing_factor: parseFloat(document.getElementById('setSmoothing').value) || 0.08,
+        smoothing_factor: parseFloat(document.getElementById('smoothingRange').value) || 0.08,
+        default_aspect_ratio: document.getElementById('aspectRatioInput').value,
+        default_num_clips: parseInt(document.getElementById('numClipsInput').value, 10) || 3,
+        default_layout_mode: document.getElementById('layoutModeInput').value,
       };
-
       try {
-        const res = await fetch('/api/settings', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        if (res.ok) {
-          showToast('Settings & API Key saved permanently!');
-          closeSettingsModal();
-          loadSettings();
-        }
-      } catch (e) {
-        alert('Failed to save settings: ' + e);
-      }
+        const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (res.ok) { showToast('Settings saved', 'ok'); loadSettings(); }
+        else { showToast('Could not save settings', 'bad'); }
+      } catch (e) { showToast('Failed to save settings', 'bad'); }
     }
-
     async function testApiConnection() {
-      const btn = document.getElementById('testBtn');
       const box = document.getElementById('testResultBox');
-      btn.disabled = true;
-      btn.innerText = 'Testing...';
+      const btn = document.getElementById('testBtn');
+      btn.disabled = true; btn.innerText = 'Testing…';
       box.style.display = 'block';
-      box.style.background = 'rgba(255, 255, 255, 0.05)';
-      box.style.border = '1px solid var(--border-color)';
-      box.style.color = '#cbd5e1';
-      box.innerText = 'Connecting to model API endpoint...';
-
+      box.innerHTML = '<div class="banner banner-info">Contacting model endpoint…</div>';
       const payload = {
         llm_provider: document.getElementById('setProvider').value,
         deepseek_api_key: document.getElementById('setDeepseekKey').value.trim(),
         deepseek_model: document.getElementById('setDeepseekModel').value.trim(),
         deepseek_base_url: document.getElementById('setDeepseekBaseUrl').value.trim(),
       };
-
       try {
-        const res = await fetch('/api/test-llm', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-          box.style.background = 'rgba(16, 185, 129, 0.15)';
-          box.style.border = '1px solid #10b981';
-          box.style.color = '#34d399';
-          box.innerHTML = `<strong>✅ Success!</strong> ${escapeHtml(data.message)}`;
-        } else {
-          box.style.background = 'rgba(239, 68, 68, 0.15)';
-          box.style.border = '1px solid #ef4444';
-          box.style.color = '#f87171';
-          box.innerHTML = `<strong>❌ Error:</strong> ${escapeHtml(data.message)}`;
-        }
+        const res = await fetch('/api/test-llm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const d = await res.json();
+        box.innerHTML = `<div class="banner ${d.status === 'ok' ? 'banner-ok' : 'banner-err'}">${escapeHtml(d.message)}</div>`;
       } catch (e) {
-        box.style.background = 'rgba(239, 68, 68, 0.15)';
-        box.style.border = '1px solid #ef4444';
-        box.style.color = '#f87171';
-        box.innerHTML = `<strong>❌ Network Error:</strong> ${escapeHtml(String(e))}`;
-      } finally {
-        btn.disabled = false;
-        btn.innerText = '🔌 Test API Connection';
-      }
+        box.innerHTML = `<div class="banner banner-err">Network error: ${escapeHtml(String(e))}</div>`;
+      } finally { btn.disabled = false; btn.innerText = 'Test connection'; }
     }
 
+    /* ---------- BGM ---------- */
+    async function loadBgmTracks(preferredId) {
+      try {
+        const res = await fetch('/api/bgm-tracks');
+        if (!res.ok) return;
+        const tracks = await res.json();
+        const sel = document.getElementById('bgmInput');
+        const cur = preferredId || sel.value || 'snowfall_ambient';
+        sel.innerHTML = '';
+        const none = document.createElement('option');
+        none.value = 'none'; none.innerText = 'None — add sound in the app';
+        sel.appendChild(none);
+        tracks.forEach(t => {
+          const o = document.createElement('option');
+          o.value = t.id; o.innerText = t.name + (t.size_mb > 0 ? ` · ${t.size_mb} MB` : '');
+          if (t.id === cur) o.selected = true;
+          sel.appendChild(o);
+        });
+        if (cur === 'snowfall_ambient') sel.value = 'snowfall_ambient';
+      } catch (e) { console.error('loadBgmTracks', e); }
+    }
+    async function openBgmFolder() {
+      try {
+        const res = await fetch('/api/open-bgm-folder', { method: 'POST' });
+        if (res.ok) { showToast('Opened music folder', 'ok'); setTimeout(() => loadBgmTracks(), 2500); }
+        else showToast('Could not open music folder', 'bad');
+      } catch (e) { showToast('Could not open music folder', 'bad'); }
+    }
+    async function uploadBgmFile(input) {
+      if (!input.files || !input.files.length) return;
+      const fd = new FormData(); fd.append('file', input.files[0]);
+      try {
+        showToast(`Uploading ${input.files[0].name}…`);
+        const res = await fetch('/api/upload-bgm', { method: 'POST', body: fd });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || 'Upload failed'); }
+        const d = await res.json();
+        showToast(`Added "${d.track.name}"`, 'ok');
+        await loadBgmTracks(d.track.id);
+      } catch (e) { showToast('Upload failed: ' + e.message, 'bad'); }
+      finally { input.value = ''; }
+    }
+
+    /* ---------- Jobs ---------- */
     async function submitClippingJob() {
       const url = document.getElementById('urlInput').value.trim();
-      if (!url) {
-        alert('Please enter a YouTube video URL or local file path.');
-        return;
-      }
-
-      const numClips = parseInt(document.getElementById('numClipsInput').value);
-      const aspectRatio = document.getElementById('aspectRatioInput').value;
-      const fontName = document.getElementById('fontInput') ? document.getElementById('fontInput').value : 'The Bold Font';
-      const bgmType = document.getElementById('bgmInput') ? document.getElementById('bgmInput').value : 'snowfall_ambient';
-      const voiceName = document.getElementById('voiceInput') ? document.getElementById('voiceInput').value : 'en-US-AndrewMultilingualNeural';
-
-      document.getElementById('startBtn').disabled = true;
-      document.getElementById('startBtn').innerText = 'Starting...';
-
+      if (!url) { showToast('Enter a video URL or path first', 'bad'); switchView('create'); return; }
+      const btn = document.getElementById('startBtn');
+      btn.disabled = true; btn.innerText = 'Starting…';
+      const payload = {
+        url,
+        num_clips: parseInt(document.getElementById('numClipsInput').value, 10),
+        aspect_ratio: document.getElementById('aspectRatioInput').value,
+        font_name: document.getElementById('fontInput').value,
+        bgm_type: document.getElementById('bgmInput').value,
+        voice_name: document.getElementById('voiceInput').value,
+        layout_mode: document.getElementById('layoutModeInput').value,
+        caption_size: parseInt(document.getElementById('captionSizeInput').value, 10),
+        caption_color: document.getElementById('captionColorInput').value,
+        highlight_color: document.getElementById('highlightColorInput').value,
+      };
       try {
-        const res = await fetch('/api/jobs', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            url, 
-            num_clips: numClips, 
-            aspect_ratio: aspectRatio,
-            font_name: fontName,
-            bgm_type: bgmType,
-            voice_name: voiceName
-          })
-        });
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.detail || `Server returned error (${res.status})`);
-        }
+        const res = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || `Server error ${res.status}`); }
         const job = await res.json();
         document.getElementById('urlInput').value = '';
         activeJobId = job.id;
         renderActiveJob(job);
         startPolling();
+        showToast('Job started', 'ok');
       } catch (e) {
-        alert('Failed to start job: ' + e.message);
+        showToast('Failed to start: ' + e.message, 'bad');
       } finally {
-        document.getElementById('startBtn').disabled = false;
-        document.getElementById('startBtn').innerText = '⚡ Run AI Clipping Pipeline';
+        btn.disabled = false; btn.innerText = 'Run pipeline';
       }
     }
 
@@ -832,211 +784,111 @@
         const res = await fetch('/api/jobs');
         const jobs = await res.json();
         renderJobs(jobs);
-
-        // Check if any job is currently active
         const running = jobs.find(j => j.status === 'processing' || j.status === 'queued');
         if (running) {
-          activeJobId = running.id;
-          renderActiveJob(running);
-          startPolling();
+          activeJobId = running.id; renderActiveJob(running);
+          if (!pollInterval) startPolling();
         } else if (activeJobId) {
-          const finished = jobs.find(j => j.id === activeJobId);
-          if (finished) renderActiveJob(finished);
+          const done = jobs.find(j => j.id === activeJobId);
+          if (done) renderActiveJob(done);
         }
-      } catch (e) {
-        console.error('Failed to load jobs:', e);
-      }
+      } catch (e) { console.error('loadJobs', e); }
     }
 
     function renderActiveJob(job) {
       const card = document.getElementById('activeJobCard');
-      card.style.display = 'block';
-
-      document.getElementById('activeJobTitle').innerHTML = 
-        `<span>⚡ ${job.title || 'Processing Video...'}</span>`;
+      card.classList.add('show');
+      document.getElementById('activeJobTitle').innerText = job.title || 'Processing…';
       document.getElementById('activeProgressPct').innerText = `${job.progress}%`;
       document.getElementById('progressBarFill').style.width = `${job.progress}%`;
-      document.getElementById('activeStageText').innerText = job.current_stage || 'Processing...';
-
-      const terminal = document.getElementById('activeLogTerminal');
-      if (job.logs && job.logs.length > 0) {
-        terminal.innerHTML = job.logs.map(l => 
-          `<div class="log-line ${l.includes('ERROR') ? 'error' : ''}">${escapeHtml(l)}</div>`
-        ).join('');
-        terminal.scrollTop = terminal.scrollHeight;
+      document.getElementById('activeStageText').innerText = job.current_stage || 'Processing…';
+      const term = document.getElementById('activeLogTerminal');
+      if (job.logs && job.logs.length) {
+        term.innerHTML = job.logs.map(l => `<div class="${l.includes('ERROR') ? 'err' : ''}">${escapeHtml(l)}</div>`).join('');
+        term.scrollTop = term.scrollHeight;
       }
-
       if (job.status === 'failed') {
         stopPolling();
         document.getElementById('activeProgressPct').innerText = 'Failed';
-        document.getElementById('progressBarFill').style.background = '#ef4444';
-        document.getElementById('activeStageText').innerHTML = 
-          `<span style="color: #f87171;">⚠️ ${escapeHtml(job.error || 'Process encountered an error')}</span> 
-           <button class="btn btn-primary" style="margin-left: 12px; padding: 4px 12px; font-size: 12px;" onclick="retryJob('${escapeHtml(job.url)}')">🔄 Retry Video</button>`;
+        document.getElementById('progressBarFill').style.background = 'var(--danger)';
+        document.getElementById('activeStageText').innerHTML =
+          `<span style="color:#fca5a5">${escapeHtml(job.error || 'Pipeline error')}</span>`;
       } else if (job.status === 'completed') {
         stopPolling();
-        document.getElementById('progressBarFill').style.background = 'linear-gradient(90deg, #10b981, #00f0ff)';
+        document.getElementById('progressBarFill').style.background = 'linear-gradient(90deg,#22c55e,#4f7cff)';
+        document.getElementById('activeProgressPct').innerText = '100%';
       }
-    }
-
-    function retryJob(url) {
-      document.getElementById('urlInput').value = url;
-      submitClippingJob();
-    }
-
-    function renderJobs(jobs) {
-      const grid = document.getElementById('shortsGrid');
-      const empty = document.getElementById('emptyGallery');
-      let allShorts = [];
-
-      jobs.forEach(job => {
-        if (job.shorts && job.shorts.length > 0) {
-          job.shorts.forEach(s => {
-            allShorts.push({ ...s, job_id: job.id, job_created: job.created_at });
-          });
-        }
-      });
-
-      if (allShorts.length === 0) {
-        grid.innerHTML = '';
-        empty.style.display = 'block';
-        return;
-      }
-
-      empty.style.display = 'none';
-      grid.innerHTML = allShorts.map(s => `
-        <div class="short-card">
-          <div class="video-wrapper">
-            <video controls preload="metadata" poster="">
-              <source src="/api/media/${encodeURIComponent(s.filename)}" type="video/mp4">
-              Your browser does not support HTML5 video.
-            </video>
-          </div>
-          <div class="short-body">
-            ${s.headline_banner ? `
-              <div style="background: rgba(0, 240, 255, 0.12); border-left: 3px solid var(--accent-cyan); padding: 5px 10px; border-radius: 4px; font-size: 11px; font-weight: 800; color: var(--accent-cyan); letter-spacing: 0.5px;">
-                🔥 BANNER: ${escapeHtml(s.headline_banner)}
-              </div>
-            ` : ''}
-            <div class="short-title">${escapeHtml(s.title)}</div>
-            ${s.voiceover_hook ? `
-              <div style="background: rgba(138, 43, 226, 0.12); border-left: 3px solid var(--accent-purple); padding: 6px 10px; border-radius: 4px; font-size: 12px; color: #d8b4fe;">
-                🎙️ <strong>Narrator Hook:</strong> "${escapeHtml(s.voiceover_hook)}"
-              </div>
-            ` : (s.hook_sentence ? `
-              <div class="hook-badge">
-                <strong>Hook:</strong> "${escapeHtml(s.hook_sentence)}"
-              </div>
-            ` : '')}
-            <div class="meta-row">
-              <span class="score-badge">Viral Score: ${s.score}/100</span>
-              <span>${s.start_time ? `${s.start_time.toFixed(1)}s - ${s.end_time.toFixed(1)}s` : ''}</span>
-              <a href="/api/media/${encodeURIComponent(s.filename)}" download class="btn" style="padding: 4px 10px; font-size: 11px;">⬇️ Download</a>
-            </div>
-          </div>
-        </div>
-      `).join('');
     }
 
     function startPolling() {
       if (pollInterval) clearInterval(pollInterval);
       pollInterval = setInterval(loadJobs, 1500);
     }
-
     function stopPolling() {
-      if (pollInterval) {
-        clearInterval(pollInterval);
-        pollInterval = null;
-      }
+      if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
     }
 
+    function renderJobs(jobs) {
+      const grid = document.getElementById('shortsGrid');
+      const empty = document.getElementById('emptyGallery');
+      const count = document.getElementById('libraryCount');
+      let all = [];
+      jobs.forEach(job => (job.shorts || []).forEach(s => all.push({ ...s, job_id: job.id })));
+      if (!all.length) {
+        grid.innerHTML = ''; empty.style.display = 'block'; count.innerText = '0 clips';
+        return;
+      }
+      empty.style.display = 'none';
+      count.innerText = `${all.length} clip${all.length === 1 ? '' : 's'}`;
+      grid.innerHTML = all.map(s => {
+        const kit = s.upload_title ? `
+          <div class="kit">
+            <div class="k">Upload title</div>
+            <div style="font-weight:600;">${escapeHtml(s.upload_title)}</div>
+            ${s.upload_description ? `<div class="hint" style="margin-top:6px;">${escapeHtml(s.upload_description)}</div>` : ''}
+            ${s.hashtags_text ? `<div class="tags">${escapeHtml(s.hashtags_text)}</div>` : ''}
+          </div>` : '';
+        return `
+        <div class="short-card">
+          <div class="video-wrapper">
+            <video controls preload="metadata">
+              <source src="/api/media/${encodeURIComponent(s.filename)}" type="video/mp4">
+            </video>
+          </div>
+          <div class="short-body">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${s.headline_banner ? `<span class="badge badge-banner">${escapeHtml(s.headline_banner)}</span>` : ''}
+              <span class="badge badge-score">score ${s.score ?? '—'}</span>
+            </div>
+            <div class="short-title">${escapeHtml(s.title || 'Untitled clip')}</div>
+            ${s.voiceover_hook ? `<div class="quote"><strong>Hook:</strong> "${escapeHtml(s.voiceover_hook)}"</div>`
+              : (s.hook_sentence ? `<div class="quote"><strong>Hook:</strong> "${escapeHtml(s.hook_sentence)}"</div>` : '')}
+            ${kit}
+            <div class="meta-row">
+              <span>${s.start_time != null ? `${Number(s.start_time).toFixed(1)}s – ${Number(s.end_time).toFixed(1)}s` : ''}</span>
+              <a href="/api/media/${encodeURIComponent(s.filename)}" download class="btn btn-sm">Download</a>
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    /* ---------- Misc ---------- */
     async function openOutputFolder() {
-      try {
-        await fetch('/api/open-folder', { method: 'POST' });
-        showToast('Opening Windows Explorer to output folder...');
-      } catch (e) {
-        alert('Could not open folder: ' + e);
-      }
+      try { await fetch('/api/open-folder', { method: 'POST' }); showToast('Opened output folder', 'ok'); }
+      catch (e) { showToast('Could not open folder', 'bad'); }
     }
-
-    async function loadBgmTracks(preferredId) {
-      try {
-        const res = await fetch('/api/bgm-tracks');
-        if (!res.ok) return;
-        const tracks = await res.json();
-        const sel = document.getElementById('bgmInput');
-        if (!sel) return;
-        const curVal = preferredId || sel.value || 'snowfall_ambient';
-        sel.innerHTML = '';
-        tracks.forEach(t => {
-          const opt = document.createElement('option');
-          opt.value = t.id;
-          opt.innerText = t.name + (t.size_mb > 0 ? ` (${t.size_mb} MB)` : '');
-          if (t.id === curVal) opt.selected = true;
-          sel.appendChild(opt);
-        });
-      } catch (e) {
-        console.error('Failed to load BGM tracks:', e);
-      }
-    }
-
-    async function openBgmFolder() {
-      try {
-        const res = await fetch('/api/open-bgm-folder', { method: 'POST' });
-        if (res.ok) {
-          showToast('Opened assets/bgm folder in Windows Explorer! Drop your MP3s there.');
-          setTimeout(() => loadBgmTracks(), 3000);
-        } else {
-          alert('Could not open BGM folder on server');
-        }
-      } catch (e) {
-        alert('Failed to open BGM folder: ' + e);
-      }
-    }
-
-    async function uploadBgmFile(input) {
-      if (!input.files || input.files.length === 0) return;
-      const file = input.files[0];
-      const formData = new FormData();
-      formData.append('file', file);
-
-      try {
-        showToast(`Uploading "${file.name}" to BGM Library...`);
-        const res = await fetch('/api/upload-bgm', {
-          method: 'POST',
-          body: formData,
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || 'Upload failed');
-        }
-        const data = await res.json();
-        showToast(`Added "${data.track.name}" to BGM Library!`);
-        await loadBgmTracks(data.track.id);
-      } catch (e) {
-        alert('Failed to upload audio: ' + e.message);
-      } finally {
-        input.value = '';
-      }
-    }
-
-    function openSettingsModal() { document.getElementById('settingsModal').style.display = 'flex'; }
-    function closeSettingsModal() { document.getElementById('settingsModal').style.display = 'none'; }
-    function openInfoModal() { document.getElementById('infoModal').style.display = 'flex'; }
-    function closeInfoModal() { document.getElementById('infoModal').style.display = 'none'; }
-
-    function showToast(msg) {
+    let toastTimer = null;
+    function showToast(msg, kind) {
       const t = document.getElementById('toast');
       t.innerText = msg;
-      t.style.display = 'block';
-      setTimeout(() => { t.style.display = 'none'; }, 3000);
+      t.className = 'toast show' + (kind === 'ok' ? ' ok' : kind === 'bad' ? ' bad' : '');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.className = 'toast'; }, 3200);
     }
-
     function escapeHtml(str) {
-      if (!str) return '';
-      return String(str).replace(/[&<>"']/g, m => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      })[m]);
+      if (str === null || str === undefined) return '';
+      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
     }
   </script>
 </body>

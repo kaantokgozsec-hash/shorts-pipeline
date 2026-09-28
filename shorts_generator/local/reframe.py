@@ -78,6 +78,16 @@ SCENE_SAMPLE_SIDE = 160
 # Layout
 GENERAL_CONTENT_HEIGHT_RATIO = float(os.getenv("REFRAME_GENERAL_HEIGHT", "0.42"))
 BLUR_SIGMA = float(os.getenv("REFRAME_BLUR_SIGMA", "22"))
+# Default framing mode: auto | track | general | wide | center
+LAYOUT_MODE = os.getenv("REFRAME_LAYOUT", "auto").strip().lower()
+
+# Content classifier thresholds (see classify_scenes)
+SCENE_MIN_TRACK_SECONDS = float(os.getenv("REFRAME_MIN_TRACK_SECONDS", "1.3"))
+FACE_RATIO_MIN = float(os.getenv("REFRAME_FACE_RATIO_MIN", "0.45"))
+FACE_AREA_MIN = float(os.getenv("REFRAME_FACE_AREA_MIN", "0.030"))
+FACE_STD_MAX = float(os.getenv("REFRAME_FACE_STD_MAX", "0.18"))
+FACE_MOTION_MAX = float(os.getenv("REFRAME_FACE_MOTION_MAX", "1.8"))
+EDGE_REL_GRAPHICS = float(os.getenv("REFRAME_EDGE_REL_GRAPHICS", "1.18"))
 
 # Punch-in (beats)
 PUNCH_IN = os.getenv("REFRAME_PUNCH_IN", "1") != "0"
@@ -423,6 +433,17 @@ class FaceDetector:
 class FrameObservation:
     hist: np.ndarray
     box: Optional[Tuple[float, float, float, float]] = None  # (x, y, w, h) at full res
+    faces: int = 0                       # simultaneous faces detected this frame
+    motion: float = 0.0                  # mean |frame - prev| / 255
+    edge: float = 0.0                    # Canny edge density (0..1)
+
+
+# Scene layout strategies:
+#   TRACK   - one stable, large, central face -> face-aware vertical crop
+#   GENERAL - stable multi-face shot (panel/interview) -> blurred bed, side-cropped
+#   WIDE    - graphics / animation / screen / action montage -> show the WHOLE frame
+#             over a blurred bed (nothing important is cropped away)
+SCENE_STRATEGIES = ("TRACK", "GENERAL", "WIDE")
 
 
 @dataclass
@@ -436,7 +457,31 @@ class MediaAnalysis:
     observations: List[FrameObservation] = field(default_factory=list)
 
 
-def analyze(path: str, collect_faces: bool = True) -> MediaAnalysis:
+def _normalise_layout(mode: Optional[str]) -> str:
+    m = (mode or "auto").strip().lower()
+    return m if m else "auto"
+
+
+def apply_force_layout(strategies: List[str], mode: str) -> List[str]:
+    """Override the automatic classifier with an explicit framing mode."""
+    m = _normalise_layout(mode)
+    if m in ("auto", ""):
+        return strategies
+    table = {
+        "track": "TRACK",
+        "general": "GENERAL",
+        "blur": "GENERAL",
+        "wide": "WIDE",
+        "fit": "WIDE",
+        "center": "CENTER",
+    }
+    if m in table:
+        return [table[m]] * len(strategies)
+    return strategies
+
+
+def analyze(path: str, collect_faces: bool = True,
+            force_layout: Optional[str] = None) -> MediaAnalysis:
     """Single downscaled decode pass: histograms, shots and face boxes."""
     orig_w, orig_h, fps, n_frames = probe_video(path)
     if orig_w <= 0 or orig_h <= 0:
@@ -457,6 +502,11 @@ def analyze(path: str, collect_faces: bool = True) -> MediaAnalysis:
 
     detector = FaceDetector() if collect_faces else None
     observations: List[FrameObservation] = []
+    # A small aspect-preserving copy is enough for cheap motion/edge features.
+    feat_w = 160
+    feat_h = max(2, _even(small_h * feat_w / small_w))
+    prev_gray: Optional[np.ndarray] = None
+    canny_lo, canny_hi = 80, 160
     try:
         i = 0
         while True:
@@ -464,9 +514,23 @@ def analyze(path: str, collect_faces: bool = True) -> MediaAnalysis:
             if len(buf) < frame_bytes:
                 break
             frame = np.frombuffer(buf, dtype=np.uint8).reshape((small_h, small_w, 3))
-            obs = FrameObservation(hist=_hist_signature(frame))
+
+            # --- cheap global features (used to classify the shot) ---
+            feat = cv2.resize(frame, (feat_w, feat_h), interpolation=cv2.INTER_AREA)
+            gray = cv2.cvtColor(feat, cv2.COLOR_BGR2GRAY)
+            if prev_gray is None:
+                motion = 0.0
+            else:
+                motion = float(np.mean(cv2.absdiff(gray, prev_gray))) / 255.0
+            prev_gray = gray
+            edges = cv2.Canny(gray, canny_lo, canny_hi)
+            edge = float(np.count_nonzero(edges)) / float(edges.size)
+
+            obs = FrameObservation(hist=_hist_signature(frame), motion=motion, edge=edge)
+
             if detector is not None and i % DETECT_STRIDE == 0:
                 cands = detector.detect(frame)
+                obs.faces = len(cands)
                 if cands:
                     bx, by, bw, bh = max(cands, key=lambda c: c["score"])["box"]
                     obs.box = (bx * scale, by * scale, bw * scale, bh * scale)
@@ -486,26 +550,115 @@ def analyze(path: str, collect_faces: bool = True) -> MediaAnalysis:
 
     n_frames = len(observations)
     scenes = scenes_from_signatures([o.hist for o in observations], fps, n_frames)
-    strategies = classify_scenes(observations, scenes, fps)
+    strategies = classify_scenes(observations, scenes, fps, orig_w=orig_w, orig_h=orig_h)
+    strategies = apply_force_layout(strategies, force_layout or LAYOUT_MODE)
     return MediaAnalysis(fps=fps, orig_w=orig_w, orig_h=orig_h, n_frames=n_frames,
                          scenes=scenes, strategies=strategies, observations=observations)
 
 
-def classify_scenes(observations: Sequence[FrameObservation],
-                    scenes: Sequence[Tuple[int, int]], fps: float) -> List[str]:
-    """TRACK when a subject is consistently visible, GENERAL when it is not."""
-    strategies: List[str] = []
-    for s, e in scenes:
-        window = range(s, min(e, len(observations)))
-        found = sum(1 for i in window if observations[i].box is not None)
-        # Only every DETECT_STRIDE-th frame was sampled, so the denominator is
-        # the number of sampled frames, not the number of frames.
-        sampled = sum(1 for i in window if i % DETECT_STRIDE == 0) or 1
-        ratio = found / sampled
-        strategies.append("TRACK" if ratio >= 0.35 else "GENERAL")
+@dataclass
+class SceneFeatures:
+    dur: float
+    face_ratio: float
+    max_faces: int
+    face_area: float
+    face_std: float
+    face_center: float
+    motion: float
+    motion_rel: float
+    edge: float
+    edge_rel: float
 
-    # Neighbour hysteresis: a single odd scene between two agreeing neighbours
-    # flips to match them (stops the layout blinking on a busy shot).
+
+def _scene_features(observations: Sequence[FrameObservation], s: int, e: int, fps: float,
+                    global_motion: float, global_edge: float, orig_w: int, orig_h: int) -> SceneFeatures:
+    window = [observations[i] for i in range(s, min(e, len(observations)))]
+    if not window:
+        return SceneFeatures(0.0, 0.0, 0, 0.0, 1.0, 0.5, 0.0, 1.0, 0.0, 1.0)
+
+    sampled = [o for o in window if o.box is not None]
+    sampled_count = max(1, sum(1 for i in range(s, min(e, len(observations))) if i % DETECT_STRIDE == 0))
+    frame_area = float(max(1, orig_w * orig_h))
+    centers = [(o.box[0] + o.box[2] / 2.0) / orig_w for o in sampled]
+    areas = [(o.box[2] * o.box[3]) / frame_area for o in sampled]
+    motion = float(np.median([o.motion for o in window]))
+    edge = float(np.median([o.edge for o in window]))
+    return SceneFeatures(
+        dur=(e - s) / max(1.0, fps),
+        face_ratio=len(sampled) / sampled_count,
+        max_faces=max((o.faces for o in window), default=0),
+        face_area=float(np.median(areas)) if areas else 0.0,
+        face_std=float(np.std(centers)) if len(centers) > 1 else 0.0,
+        face_center=float(np.mean(centers)) if centers else 0.5,
+        motion=motion,
+        motion_rel=motion / (global_motion + 1e-6),
+        edge=edge,
+        edge_rel=edge / (global_edge + 1e-6),
+    )
+
+
+def classify_scenes(observations: Sequence[FrameObservation],
+                    scenes: Sequence[Tuple[int, int]], fps: float,
+                    orig_w: int = 1920, orig_h: int = 1080) -> List[str]:
+    """Decide a framing strategy per shot from local visual evidence.
+
+    This is the fix for the "combat footage / 3D animation hijacked the crop"
+    failure. The old rule was "a face was visible -> track it", which happily
+    locked onto a soldier in B-roll or a presenter thumbnail in the corner of an
+    explainer. The classifier here instead asks *what kind of shot is this* and
+    falls back to showing the whole frame whenever it is not confident there is
+    a single stable speaker:
+
+      * TRACK   - one large, steady, near-centre face -> the only case where
+                  cropping the frame is safe.
+      * GENERAL - two+ steady faces (panel/interview) -> blurred bed.
+      * WIDE    - anything else: graphics/animation/slides, maps, action
+                  montage, many transient faces, or very short cuts -> the whole
+                  frame is shown over a blurred bed so nothing is cropped away.
+    """
+    if not observations:
+        return ["WIDE"] * len(scenes)
+
+    glob_motion = float(np.median([o.motion for o in observations]))
+    glob_edge = float(np.median([o.edge for o in observations]))
+
+    feats = [_scene_features(observations, s, e, fps, glob_motion, glob_edge, orig_w, orig_h)
+             for s, e in scenes]
+
+    strategies: List[str] = []
+    for f in feats:
+        # A very short shot is a montage insert (combat cut, B-roll); never crop it.
+        if f.dur < SCENE_MIN_TRACK_SECONDS:
+            strategies.append("WIDE")
+            continue
+
+        # Crowds / action with 3+ faces on screen are not "a speaker"; show the
+        # whole frame rather than grabbing whichever face the detector liked.
+        if f.max_faces >= 3:
+            strategies.append("WIDE")
+            continue
+
+        single_stable_face = (
+            f.face_ratio >= FACE_RATIO_MIN
+            and f.face_area >= FACE_AREA_MIN
+            and f.face_std <= FACE_STD_MAX
+            and f.max_faces <= 1
+            and f.motion_rel <= FACE_MOTION_MAX
+        )
+        # A steady face parked in the corner of a graphic/explainer is not the
+        # subject - the graphic is.
+        corner_face = f.face_center <= 0.20 or f.face_center >= 0.80
+        graphics = f.edge_rel >= EDGE_REL_GRAPHICS and f.motion_rel <= 1.2
+
+        if single_stable_face and not (corner_face and graphics):
+            strategies.append("TRACK")
+        elif f.face_ratio >= 0.45 and f.max_faces >= 2 and f.face_std <= 0.30:
+            strategies.append("GENERAL")
+        else:
+            strategies.append("WIDE")
+
+    # Neighbour hysteresis: a lone odd shot between two agreeing neighbours
+    # flips to match them, stopping the layout blinking on a busy sequence.
     max_flip = max(1, int(2.0 * fps))
     for i in range(1, len(scenes) - 1):
         if scenes[i][1] - scenes[i][0] > max_flip:
@@ -683,11 +836,21 @@ def _sendcmd_lines(boxes: Sequence[Tuple[int, int, int, int]], fps: float,
 # Render (ffmpeg-native)
 # --------------------------------------------------------------------------- #
 
-def _general_graph(out_w: int, out_h: int, orig_w: int, orig_h: int) -> str:
-    """Blurred-background 'general shot' layout for footage with no subject."""
-    fg_h = _even(out_h * GENERAL_CONTENT_HEIGHT_RATIO)
+def _general_graph(out_w: int, out_h: int, orig_w: int, orig_h: int,
+                   content_h: Optional[int] = None) -> str:
+    """Blurred-background layout: the foreground sits over a blurred copy.
+
+    ``content_h=None`` (GENERAL) scales the foreground to ~42% of the output
+    height, cropping the sides for presence on group shots. Passing the
+    full-width height (WIDE) keeps the **entire** frame — the safe choice for
+    graphics, animations, slides and action montage where cropping side content
+    is exactly the bug we are avoiding.
+    """
     full_width_h = _even(out_w * orig_h / float(orig_w))
-    fg_h = max(fg_h, full_width_h, 2)
+    if content_h is None:
+        fg_h = max(_even(out_h * GENERAL_CONTENT_HEIGHT_RATIO), full_width_h, 2)
+    else:
+        fg_h = max(_even(content_h), 2)
     fg_h += fg_h % 2
     return (
         f"[0:v]split=2[bga][fga];"
@@ -696,6 +859,10 @@ def _general_graph(out_w: int, out_h: int, orig_w: int, orig_h: int) -> str:
         f"[fga]scale=-2:{fg_h},crop=w=min(iw\\,{out_w}):h=ih[fg];"
         f"[bg][fg]overlay=x=(W-w)/2:y=(H-h)/2,setsar=1[v]"
     )
+
+
+def _full_width_height(out_w: int, orig_w: int, orig_h: int) -> int:
+    return _even(out_w * orig_h / float(orig_w))
 
 
 def render_reframe(in_path: str, out_path: str, analysis: MediaAnalysis,
@@ -719,8 +886,18 @@ def render_reframe(in_path: str, out_path: str, analysis: MediaAnalysis,
             ss = start_f / fps
             dur = (end_f - start_f) / fps
 
-            if strategy == "GENERAL":
+            if strategy == "WIDE":
+                graph = _general_graph(out_w, out_h, analysis.orig_w, analysis.orig_h,
+                                       content_h=_full_width_height(out_w, analysis.orig_w, analysis.orig_h))
+            elif strategy == "GENERAL":
                 graph = _general_graph(out_w, out_h, analysis.orig_w, analysis.orig_h)
+            elif strategy == "CENTER":
+                cw = int(crop_w)
+                ch = int(crop_h)
+                graph = (
+                    f"[0:v]crop={cw}:{ch}:(iw-{cw})/2:(ih-{ch})/2,"
+                    f"scale={out_w}:{out_h}:flags=lanczos,setsar=1[v]"
+                )
             else:
                 seg_xs = [int(x or 0) for x in xs[start_f:end_f]]
                 if punch_beats:
@@ -778,16 +955,19 @@ def render_reframe(in_path: str, out_path: str, analysis: MediaAnalysis,
 
 def reframe_vertical(in_path: str, out_path: str, aspect_ratio: str = "9:16",
                      verbose: bool = True,
-                     safe_zone_ratio: Optional[float] = None) -> str:
+                     safe_zone_ratio: Optional[float] = None,
+                     force_layout: Optional[str] = None) -> str:
     """Reframe a landscape clip into a vertical clip with a scene-aware camera.
 
-    Always writes a playable `out_path`; on any analysis/render failure it falls
-    back to a stable centred crop so downstream subtitle/BGM stages still run.
+    ``force_layout``: 'auto' (classifier), 'track', 'general'/'blur',
+    'wide'/'fit', or 'center'. Always writes a playable `out_path`; on any
+    analysis/render failure it falls back to a stable centred crop.
     """
     ratio = parse_ratio(aspect_ratio)
+    layout = force_layout or LAYOUT_MODE
 
     try:
-        analysis = analyze(in_path)
+        analysis = analyze(in_path, force_layout=layout)
     except Exception as e:  # noqa: BLE001
         print(f"[reframe] analysis failed ({e}) — centre-crop fallback", flush=True)
         return _fallback_center_crop(in_path, out_path, ratio)
@@ -806,7 +986,7 @@ def reframe_vertical(in_path: str, out_path: str, aspect_ratio: str = "9:16",
             counts = Counter(analysis.strategies)
             pans = sum(1 for x in xs if x is not None)
             print(
-                f"[reframe] {len(analysis.scenes)} scene(s) {dict(counts)} | "
+                f"[reframe] {len(analysis.scenes)} scene(s) {dict(counts)} | layout={layout} | "
                 f"crop {int(cam.crop_w)}x{int(cam.crop_h)} @ {analysis.fps:.0f}fps | "
                 f"{pans} tracked frames | {len(beats)} punch-in beat(s)",
                 flush=True,
@@ -839,5 +1019,6 @@ def _fallback_center_crop(in_path: str, out_path: str, ratio: float, scale_only:
 __all__ = [
     "reframe_vertical", "analyze", "build_trajectory", "delivery_size",
     "parse_ratio", "SmoothedCameraman", "SpeakerTracker", "scenes_from_signatures",
-    "emphasis_times", "zoom_curve", "crop_boxes", "audio_envelope",
+    "classify_scenes", "apply_force_layout", "emphasis_times", "zoom_curve",
+    "crop_boxes", "audio_envelope", "LAYOUT_MODE", "SCENE_STRATEGIES",
 ]
