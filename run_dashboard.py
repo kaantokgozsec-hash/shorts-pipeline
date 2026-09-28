@@ -1,13 +1,21 @@
 """Dashboard Runner.
 
 Starts FastAPI Uvicorn server on port 8555 and automatically launches the browser.
+
+Port handling is done here in Python (NOT in the .bat) so it is reliable on any
+Windows display language: the earlier batch approach matched the literal word
+"LISTENING", and `netstat` localises that word on non-English Windows. Here we
+find the owning PID by port number instead.
 """
 
 import os
+import socket
+import subprocess
 import sys
 import threading
 import time
 import webbrowser
+
 import uvicorn
 
 # Ensure UTF-8 on Windows cp1254 consoles
@@ -20,6 +28,78 @@ PORT = 8555
 HOST = "127.0.0.1"
 
 
+def _port_in_use(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex((HOST, port)) == 0
+
+
+def _listening_pids(port: int):
+    """PIDs listening on a local port, without relying on the netstat state word."""
+    pids = set()
+
+    # Preferred: PowerShell cmdlet — exact, locale-independent.
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             f"(Get-NetTCPConnection -LocalPort {port} -State Listen "
+             f"-ErrorAction SilentlyContinue).OwningProcess"],
+            capture_output=True, text=True, timeout=20,
+        )
+        for tok in (out.stdout or "").split():
+            if tok.isdigit():
+                pids.add(int(tok))
+    except Exception:
+        pass
+    if pids:
+        return pids
+
+    # Fallback: parse netstat but match the LOCAL address + wildcard remote
+    # (0.0.0.0:0). This avoids the localised state word entirely.
+    try:
+        out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, timeout=20)
+        local_v4 = f"{HOST}:{port}"
+        local_v6 = f"[::1]:{port}"
+        for line in (out.stdout or "").splitlines():
+            parts = line.split()
+            if (len(parts) >= 5 and parts[0].upper() in ("TCP", "TCPV6")
+                    and parts[1] in (local_v4, local_v6)
+                    and parts[2].startswith("0.0.0.0:0")
+                    and parts[-1].isdigit()):
+                pids.add(int(parts[-1]))
+    except Exception:
+        pass
+    return pids
+
+
+def free_port(port: int) -> None:
+    """Stop any previous Studio instance still holding the port."""
+    if not _port_in_use(port):
+        return
+
+    my_pid = os.getpid()
+    for _ in range(3):
+        pids = {p for p in _listening_pids(port) if p != my_pid}
+        if not pids:
+            break
+        for pid in sorted(pids):
+            print(f"[port] Stopping previous instance on {port} (PID {pid})...")
+            try:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                               capture_output=True, timeout=20)
+            except Exception as e:  # noqa: BLE001
+                print(f"[port] Could not stop PID {pid}: {e}")
+        for _ in range(20):  # wait up to ~5s for the socket to release
+            if not _port_in_use(port):
+                print(f"[port] Port {port} is now free.")
+                return
+            time.sleep(0.25)
+
+    if _port_in_use(port):
+        print(f"[port] Warning: port {port} is still in use. "
+              f"Close other Studio windows and try again.")
+
+
 def _open_browser():
     time.sleep(1.2)
     url = f"http://{HOST}:{PORT}"
@@ -29,9 +109,11 @@ def _open_browser():
 
 def main():
     print("=" * 70)
-    print("  AUTONOMOUS SHORTS STUDIO (MediaPipe + Captacity + DeepSeek 4.1)")
+    print("  AUTONOMOUS SHORTS STUDIO")
     print(f"  Starting local dashboard server at http://{HOST}:{PORT}")
     print("=" * 70)
+
+    free_port(PORT)
 
     threading.Thread(target=_open_browser, daemon=True).start()
 
