@@ -132,12 +132,24 @@ def transcribe_local(
         cached = _load_srt_cache(cache_path)
 
     if cached is not None:
+        has_words = any(s.get("words") for s in cached["segments"])
+        require_words = os.getenv("TRANSCRIBE_REQUIRE_WORDS", "true").strip().lower() != "false"
         if not cached.get("segments") or cached.get("duration", 0.0) <= 0.0:
             print(f"[transcribe/local] cache is empty/invalid, deleting: {cache_path}", flush=True)
             cache_path.unlink(missing_ok=True)
             json_path.unlink(missing_ok=True)
+        elif require_words and not has_words:
+            # A cache hit from before the word-level sidecar existed would make
+            # every caption a whole sentence. Re-transcribe once to restore
+            # word timings (set TRANSCRIBE_REQUIRE_WORDS=false to skip).
+            print(
+                "[transcribe/local] cached transcript has no word timings "
+                "(pre-2.3 cache) — re-transcribing once for karaoke captions...",
+                flush=True,
+            )
+            cache_path.unlink(missing_ok=True)
+            json_path.unlink(missing_ok=True)
         else:
-            has_words = any(s.get("words") for s in cached["segments"])
             print(
                 f"[transcribe/local] {len(cached['segments'])} cached segments, "
                 f"{cached['duration']:.0f}s of audio, word-level={has_words}",
