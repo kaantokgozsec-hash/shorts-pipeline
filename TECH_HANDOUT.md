@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.2.0  
+> **Document Version:** 2.3.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -35,13 +35,15 @@ flowchart TD
     end
 
     subgraph GPU_Engines ["Local GPU Processing Engines (CUDA 12)"]
-        YTDLP["yt-dlp Engine\n(Cached Stream Ingestion)"]
+        YTDLP["yt-dlp Engine\n(Cached 1080p Stream Ingestion)"]
         Whisper["faster-whisper (CTranslate2)\nFloat16 / Word Timestamps"]
-        BlazeFace["MediaPipe BlazeFace\nTFLite Centroid Extractor"]
-        EMA["Exponential Moving Average (EMA)\nDynamic 9:16 Frame Centering"]
-        Subtitles["Kinetic Word Subtitle Engine\nWord Highlighting & Drop Shadows"]
+        Scenes["OpenCV Histogram Scene Detector\n(Per-Shot Boundaries)"]
+        BlazeFace["MediaPipe BlazeFace\nTFLite Candidate Detector"]
+        Cam["Scene-Aware Virtual Camera\nSafe Zone / Constant Pan / Cut-Snap"]
+        Layout["Per-Scene Layout Router\nTRACK | GENERAL (Blurred B/G)"]
+        Subtitles["Kinetic Word Subtitle Engine\nKaraoke Pop & Drop Shadows"]
         EdgeTTS["Edge-TTS Synthesis Engine\n(+40% Accelerated Neural Voices)"]
-        FFMPEG["FFmpeg 9.0+ Full Build\nFilter Complex & Concat Multiplexer"]
+        FFMPEG["FFmpeg 9.0+ Full Build\nsendcmd Crop / Concat / Loudnorm"]
     end
 
     subgraph LLM_Cloud ["Inference Layer (JSON Schema)"]
@@ -55,9 +57,11 @@ flowchart TD
     QueueMgr --> YTDLP
     YTDLP --> Whisper
     Whisper --> DeepSeek
-    DeepSeek --> BlazeFace
-    BlazeFace --> EMA
-    EMA --> Subtitles
+    DeepSeek --> Scenes
+    Scenes --> BlazeFace
+    BlazeFace --> Cam
+    Cam --> Layout
+    Layout --> Subtitles
     Subtitles --> EdgeTTS
     EdgeTTS --> FFMPEG
     FFMPEG --> DataMgr
@@ -91,32 +95,35 @@ Viral candidate detection operates via structured JSON output from LLMs:
   2. `voiceover_hook`: An urgent 4–7 word spoken teaser engineered for modern dopaminergic retention (e.g., *"You can't think your way out!"*).
   3. `headline_banner`: High-contrast 2–4 word title sticker for the top third of the frame.
 
-### 3.4. Computer Vision: Face Centroid Tracking & EMA Panning (`local/mediapipe_cropper.py`)
-To convert 16:9 widescreen into 9:16 vertical shorts without letterboxing:
-1. **Face Landmark Detection:** MediaPipe BlazeFace short-range model computes bounding boxes for human faces per frame.
-2. **Multi-Speaker Handling:** When multiple faces appear, priority is assigned by bounding box area (speaker proximity).
-3. **Centroid Normalization:** Calculates the center $x$-coordinate $P_t$ of the active face.
-4. **Exponential Moving Average (EMA) Smoothing:**
-   $$\bar{C}_t = \alpha \cdot P_t + (1 - \alpha) \cdot \bar{C}_{t-1}$$
-   Where $\alpha \in [0.05, 0.15]$ (default $\alpha = 0.08$). This mathematical filter eliminates high-frequency head jitter while retaining smooth cinematic panning when the speaker shifts position.
-5. **Frame Bounding:** The crop window $W_{\text{crop}} = \frac{9}{16} \cdot H_{\text{orig}}$ is clamped within $[0, W_{\text{orig}} - W_{\text{crop}}]$ to prevent out-of-bounds rendering.
+### 3.4. Shot Detection, Virtual-Camera Reframing & Per-Scene Layouts (`local/reframe.py`)
+To convert 16:9 widescreen into 9:16 vertical shorts without letterboxing, the engine treats the reframe as a **virtual camera moving through an edited sequence**, not a per-frame face chase:
+
+1. **Single downscaled analysis pass.** The clip is decoded once at ≤640 px wide via FFmpeg rawvideo. Per-frame HSV histograms and MediaPipe BlazeFace candidate boxes (every `REFRAME_DETECT_STRIDE` frames) are collected together.
+2. **Shot detection.** Bhattacharyya distance between consecutive histograms above `REFRAME_SCENE_THRESHOLD` marks a cut; scenes shorter than `REFRAME_SCENE_MIN` are merged. Every shot is then framed **independently**.
+3. **Per-scene layout routing.** A scene with a subject detected on ≥35% of sampled frames is `TRACK`; otherwise it is `GENERAL`. Neighbour hysteresis stops the layout blinking on busy shots.
+   * `TRACK` — face-aware vertical crop (below).
+   * `GENERAL` — the whole frame is scaled to ~42% of the output height and centred over a blurred, centre-cropped copy of itself. This is what makes animations, slide decks, gameplay and screen recordings look intentional instead of randomly cropped.
+4. **Sticky speaker tracking.** Candidates are matched to tracks by centre distance (15% of frame width, 1 s memory) with score decay, a **3× stickiness bonus** for the active speaker and a **30-frame switch cooldown**. Two faces can no longer ping-pong the frame.
+5. **Safe-zone virtual camera.** The crop window is **still** while the subject stays inside a dead zone (`REFRAME_SAFE_ZONE`, default 22% of crop width); when the subject leaves it, the camera **pans at a constant, human speed** (fast when the error is large). A large target jump must **repeat for N frames** before the camera commits, killing one-frame false detections.
+6. **Cut-snap.** On every detected scene cut the tracker resets and the camera **snaps instantly** to the new subject. There is no EMA anywhere, so the old "slow pan across the whole frame after a cut" artefact is gone.
+7. **Beat-synced punch-ins.** Audio-envelope peaks (`REFRAME_PUNCH_*`) drive small (1.10×) deliberate pushes with an asymmetric fast-in / hold / slow-out curve. This is a deliberate edit, never a continuous auto-zoom.
+8. **One native FFmpeg render.** The camera path is written as `sendcmd` crop commands (deduped to change-points) and FFmpeg decodes → crops → scales (Lanczos) → encodes **once** per scene, then concatenates with stream copy and muxes the source audio. Output is always ≥ **1080 px wide** (`REFRAME_DELIVERY_WIDTH`).
 
 ```
-       Original 16:9 Video Frame (1920x1080)
-┌────────────────────────────────────────────────────────┐
-│                     [ Face ]                           │
-│                        Pt                              │
-│                   ┌──────────┐                         │
-│                   │    ██    │                         │
-│                   │   ████   │                         │
-│                   │          │                         │
-│                   └──────────┘                         │
-│                 ◄─── C_t ───►                          │
-│                                                        │
-│              │◄── 9:16 Crop Window ──►│                │
-└──────────────┼────────────────────────┼────────────────┘
-               ▼                        ▼
-               Exported 9:16 Portrait (1080x1920)
+      Detected Shot Boundaries (from HSV histograms)
+   ┌──────────┬─────────────┬──────────────┬───────────┐
+   │  Shot A  │   Shot B    │   Shot C     │  Shot D   │
+   │  TRACK   │   TRACK     │   GENERAL    │  TRACK    │
+   └──────────┴─────────────┴──────────────┴───────────┘
+        │            │              │             │
+   safe-zone    cut -> SNAP     blurred bg     safe-zone
+   pan camera   to new face     (no face)     pan camera
+        │            │              │             │
+        └────────────┴──────────────┴─────────────┘
+                          │
+              Native FFmpeg sendcmd render
+                          ▼
+              Exported 9:16 Portrait (1080x1920)
 ```
 
 ### 3.5. Kinetic Subtitle Engine (`local/subtitles.py`)
@@ -126,10 +133,13 @@ To convert 16:9 widescreen into 9:16 vertical shorts without letterboxing:
   * *Bebas Neue* (Tall documentary clean)
   * *Montserrat Black* (Modern minimalist)
   * *Bangers* (High-energy comic book style)
-* **Word Highlighting:** Dynamic karaoke-style text animation renders inactive words in neutral white with heavy dark drop shadows and the currently spoken word in vibrant neon yellow (`#FFE600`) or cyan (`#00F0FF`).
-* **Safe Zone Guarding:** Text is positioned at $75\%$ frame height ($Y \approx 1440\text{px}$) to prevent occlusion by TikTok / YouTube Shorts UI buttons (like, comment, audio disc).
+* **Semantic Chunking:** Caption blocks break on sentence punctuation, a character budget (18 chars) and a maximum on-screen duration (1.8s) rather than a fixed word count, so no line dangles an orphan word or lingers for seconds.
+* **Word Highlighting:** Single-word karaoke — the active word is highlighted in vibrant electric yellow (`#FFE600`) with a 90%→108% scale pop over 110 ms; inactive words render white with a heavy dark outline.
+* **Correct Sizing:** `PlayResX/PlayResY = 1080x1920` (native), 104 px captions, 7 px outline — sized for mobile legibility (the old stylesheet used 64 px, which rendered tiny).
+* **Pop-In Hook Banner:** A 2–4 word headline sticker pops in for the first 3.6s at the top third of the frame.
+* **Safe Zone Guarding:** Captions sit at $Y \approx 1500\text{px}$ ($78\%$ frame height) to clear TikTok / YouTube Shorts UI buttons.
 
-### 3.6. Voiceover Hook Synthesis & BGM Mixing (`local/voiceover.py`)
+### 3.6. Voiceover Hook Synthesis, BGM Mixing & Loudness (`local/voiceover.py`)
 * **Accelerated Speech Rate (`+40%`):** Microsoft Edge-TTS neural model `en-US-AndrewMultilingualNeural` is configured with speed scaling (`rate="+40%"`), delivering a complete 6-word hook in $1.4\text{s} - 2.0\text{s}$.
 * **Hook Pre-Roll Visual Card:** A standalone 1.5–2.0s intro card is rendered using the video's opening frame, dark vignette shader, animated zoom, headline text, and the accelerated voiceover.
 * **Stream Concatenation:** Merges the intro card and cropped main video using FFmpeg's `filter_complex concat`:
@@ -141,6 +151,11 @@ To convert 16:9 widescreen into 9:16 vertical shorts without letterboxing:
   [v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]
   ```
 * **BGM Ducking Engine:** Background audio (`assets/bgm/`) is mixed at $-24\text{dB}$ ($0.07$ volume) under dialogue, with loop continuation (`aloop=loop=-1:size=2e+09`) and clean fade-out at clip conclusion.
+* **Social Loudness Normalization (`normalize_loudness`):** The finished clip's audio is normalised to **−14 LUFS / −1.5 dBTP** (video stream-copied, audio re-encoded) so TikTok / Reels / Shorts do not turn it down relative to competing clips.
+
+### 3.7. Upload Kit & Posting Metadata (`highlights.py`, `pipeline_runner.py`)
+* After the top-N clips are chosen, a second LLM pass writes a **≤60-char title**, a **description** and **5–8 hashtags** per clip.
+* Each rendered short is accompanied by `<clip>.upload.txt` and `<clip>.upload.json` sidecars containing the title, description, hashtags, hook sentence, virality reason and score — ready to paste into the upload screen.
 
 ---
 
@@ -215,21 +230,26 @@ shorts_pipeline/
 ├── shorts_generator/
 │   ├── bgm_manager.py           # Audio library scanner, upload & explorer bridge
 │   ├── data_manager.py          # Thread-safe JSON state persistence
-│   ├── highlights.py            # Transcript chunking & LLM viral scoring
+│   ├── highlights.py            # Transcript chunking, LLM viral scoring, boundary snapping, upload kits
 │   ├── pipeline_runner.py       # Asynchronous worker thread coordinator
 │   └── local/
-│       ├── clipper.py           # Master clipping & crop execution loop
-│       ├── downloader.py        # yt-dlp wrapper with local caching
+│       ├── clipper.py           # Master clipping, staging & loudness execution loop
+│       ├── downloader.py        # yt-dlp wrapper with 1080p local caching
 │       ├── llm.py               # Provider router (DeepSeek / Gemini / OpenAI)
-│       ├── mediapipe_cropper.py # BlazeFace tracker & EMA centroid smoother
-│       ├── subtitles.py         # Kinetic word-highlight subtitle renderer
-│       ├── transcriber.py       # faster-whisper CTranslate2 transcription
-│       └── voiceover.py         # Edge-TTS synthesizer & FFmpeg concat filter
+│       ├── reframe.py           # Scene-aware virtual camera: shot detection, TRACK/GENERAL layouts, sendcmd render
+│       ├── mediapipe_cropper.py # Thin compatibility layer over reframe.py
+│       ├── subtitles.py         # Semantic-chunked kinetic karaoke subtitle renderer
+│       ├── transcriber.py       # faster-whisper CTranslate2 transcription (+ word-level JSON cache)
+│       └── voiceover.py         # Edge-TTS synthesizer, concat filter & loudness normalisation
 ├── static/
 │   └── index.html               # Dark glassmorphism web dashboard UI
+├── tests/
+│   ├── selftest_reframe.py      # Camera / tracker / scene / TRACK+GENERAL render tests
+│   └── selftest_captions_highlights.py # Caption, snapping, re-rank, loudness tests
 ├── Launch_Shorts_Studio.bat     # 1-click Windows desktop startup launcher
 ├── run_dashboard.py             # Uvicorn dashboard launcher & browser trigger
 ├── server.py                    # Unified FastAPI backend server
+├── IMPROVEMENTS.md              # Posting-readiness review, changelog & virality roadmap
 └── TECH_HANDOUT.md              # Technical architecture handout documentation
 ```
 
@@ -243,11 +263,14 @@ shorts_pipeline/
 | :--- | :--- | :--- | :--- |
 | **Ingestion (`yt-dlp`)** | $\approx 4\text{s}$ (Cached: 0.1s) | $\approx 25\text{s}$ (Cached: 0.1s) | Network Stream / Disk |
 | **Transcription (`faster-whisper base`)** | $\approx 6.5\text{s}$ (CUDA FP16) | $\approx 38\text{s}$ (CUDA FP16) | Local GPU (RTX 4050) |
-| **Highlight Discovery (DeepSeek 4.1 Flash)** | $\approx 14\text{s}$ | $\approx 28\text{s}$ (Multi-chunk) | Cloud Inference API |
-| **MediaPipe Centroid Tracking** | $\approx 45\text{ FPS}$ (Real-time) | $\approx 45\text{ FPS}$ (Real-time) | Local GPU / TFLite |
-| **Subtitle Burn & H.264 Video Encode** | $\approx 8\text{s}$ per 30s Short | $\approx 8\text{s}$ per 30s Short | Local GPU (NVENC/CPU) |
-| **Hook Intro Card & Audio Concatenation** | $\approx 1.8\text{s}$ | $\approx 1.8\text{s}$ | FFmpeg Normalized Concat |
-| **Total Turnaround Time (1 Short)** | **$\approx 35$ Seconds** | **$\approx 75$ Seconds** | **100% Automated** |
+| **Highlight Discovery (DeepSeek 4.1 Flash)** | $\approx 16\text{s}$ | $\approx 32\text{s}$ (Multi-chunk + upload kit) | Cloud Inference API |
+| **Shot Detection + Face Analysis (downscaled pass)** | $\approx 30\text{--}60\text{ FPS}$ | same (per clip) | Local CPU/GPU |
+| **Scene-Aware Reframe (native `sendcmd` render)** | $\approx 4\text{--}8\text{s}$ per 30s Short | same | Local CPU (x264) |
+| **Subtitle Burn & H.264 Video Encode** | $\approx 8\text{s}$ per 30s Short | same | Local CPU/GPU |
+| **Hook Card, BGM, Concat & Loudnorm** | $\approx 2.5\text{s}$ | same | FFmpeg Normalized Concat |
+| **Total Turnaround Time (1 Short)** | **$\approx 40$ Seconds** | **$\approx 80$ Seconds** | **100% Automated** |
+
+> Timings are indicative; the reframe analysis pass is CPU-bound at ≤640 px and the render is a single x264 clip-encode per scene. Set `REFRAME_PRESET` / `REFRAME_CRF` (or swap in `h264_nvenc`) to trade speed for quality.
 
 ---
 
@@ -264,6 +287,21 @@ shorts_pipeline/
 ### 8.3. LLM Connection Error 402 (Insufficient Funds)
 * **Symptom:** `OpenCode Error 402: Insufficient Account Funds`.
 * **Fix:** The OpenCode Go subscription ($10/mo) is restricted to their interactive CLI tool and does not include programmatic model inference credits. In **Settings & API Keys** (`⚙️`), switch provider to **Google Gemini Flash** for $0 free-tier access, or provide a direct API key from `platform.deepseek.com`.
+
+### 8.4. Captions Lost Word-Level Timing After a Re-run
+* **Symptom:** After a cached run, captions show whole sentences instead of the word-by-word karaoke highlight.
+* **Explanation:** The original `.srt` cache does not store word timestamps. Version 2.3.0 writes an additional `output/<source>.words.json` sidecar that preserves them.
+* **Fix:** Delete the affected `output\source_*.srt` files and re-run the job once; the new run writes both the `.srt` and the `.words.json`.
+
+### 8.5. A Clip Is Blurry / Soft
+* **Cause:** The reframe output is upscaled to the 1080-wide floor from a low-resolution source crop.
+* **Fix:** Ensure the job downloads at 1080p (default since 2.3.0) and clear any cached 720p `output\source_*.mp4` so it re-downloads. Higher-resolution sources upscale less.
+
+---
+
+## 9. Version History
+* **2.3.0** — Scene-aware virtual-camera reframe engine (`reframe.py`): shot detection, sticky speaker tracking, TRACK/GENERAL layouts, beat-synced punch-ins, native `sendcmd` render. Semantic karaoke captions. Sentence-boundary highlight snapping and heuristic re-ranking. Automatic upload kits (title/description/hashtags). Social loudness normalisation (−14 LUFS). 1080p ingestion. Word-level transcript JSON cache. Fixed `shutil` crash in `clipper.py`.
+* **2.2.0** — Technical architecture handout; EMA-based MediaPipe centroid cropper.
 
 ---
 

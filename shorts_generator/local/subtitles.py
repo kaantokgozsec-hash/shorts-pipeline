@@ -1,15 +1,31 @@
 """Kinetic Word-by-Word Subtitle Generator for Vertical Shorts.
 
-Provides:
-1. High-velocity 2-3 word chunking (Hormozi / MrBeast viral retention style).
-2. Word-by-word kinetic scale pop (115%) and electric yellow highlighting.
-3. Top clickbait headline banner overlay during opening hook.
-4. Frame-accurate ASS rendering burned directly via hardware FFmpeg at 200+ FPS.
+Improvements over the v1 fixed-3-word renderer:
+
+1. **Semantic chunking** — captions break on punctuation, a character budget and
+   a max on-screen duration instead of blindly every 3 words, so lines never
+   dangle a single orphan word or sit on screen for 4 seconds.
+2. **Single-word karaoke highlight** with a scale pop (90% -> 108% over ~110 ms),
+   the style the big retention channels use.
+3. **Correct caption size.** The old stylesheet used 64 px at a 1920-tall
+   PlayRes, which renders tiny; the defaults here are tuned for a native
+   1080x1920 frame.
+4. **Pop-in hook banner** for the first seconds.
+5. Frame-accurate ASS burned directly via FFmpeg.
 """
 
 import os
 import subprocess
 from typing import Dict, List, Optional
+
+# Native output canvas. Keeping PlayRes == render size means 1 script px == 1
+# screen px, so the sizes below are literally on-screen pixels.
+PLAY_RES_X = 1080
+PLAY_RES_Y = 1920
+
+DEFAULT_FONT_SIZE = 104
+DEFAULT_BANNER_SIZE = 68
+DEFAULT_MARGIN_V = 420          # lift captions above TikTok / Shorts UI chrome
 
 
 def _format_ass_timestamp(seconds: float) -> str:
@@ -23,82 +39,145 @@ def _format_ass_timestamp(seconds: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
+def _ass_escape(text: str) -> str:
+    """Escape characters that would break an ASS Dialogue line."""
+    return (
+        text.replace("\\", "\\\\")
+        .replace("{", "(")
+        .replace("}", ")")
+        .replace("\n", " ")
+    )
+
+
+def _chunk_words(
+    words: List[Dict],
+    max_chars: int = 18,
+    max_duration: float = 1.8,
+) -> List[List[Dict]]:
+    """Group words into caption blocks by punctuation, length and duration."""
+    blocks: List[List[Dict]] = []
+    current: List[Dict] = []
+    block_start = 0.0
+
+    for w in words:
+        text = str(w.get("word", "")).strip()
+        if not text:
+            continue
+        if not current:
+            block_start = float(w["start"])
+
+        candidate_len = sum(len(str(x.get("word", "")).strip()) + 1 for x in current) + len(text)
+        candidate_dur = float(w["end"]) - block_start
+
+        if current and (candidate_len > max_chars or candidate_dur > max_duration):
+            blocks.append(current)
+            current = []
+            block_start = float(w["start"])
+
+        current.append(w)
+
+        if text and text[-1] in ".!?":
+            blocks.append(current)
+            current = []
+
+    if current:
+        blocks.append(current)
+    return blocks
+
+
+def _wrap_two_lines(block: List[Dict]) -> str:
+    return " ".join(str(w.get("word", "")).strip() for w in block).strip().upper()
+
+
 def generate_kinetic_ass_subtitles(
     segments: List[Dict],
     out_ass_path: str,
     headline_banner: Optional[str] = None,
     font_name: str = "The Bold Font",
-    font_size: int = 64,
-    primary_color: str = "&H00FFFFFF",     # Crisp White
-    highlight_color: str = "&H0000FFFF",   # Vibrant Electric Yellow (ASS BGR format)
+    font_size: int = DEFAULT_FONT_SIZE,
+    primary_color: str = "&H00FFFFFF",     # Crisp White (AABBGGRR)
+    highlight_color: str = "&H0000FFFF",   # Vibrant Electric Yellow
     outline_color: str = "&H00000000",     # Deep Black Outline
     alignment: int = 2,                    # Bottom Center
-    margin_v: int = 380,                   # Lifted into sweet spot above UI
+    margin_v: int = DEFAULT_MARGIN_V,
 ) -> str:
-    """Generate Advanced SubStation Alpha script with word-level pop animation."""
+    """Generate an Advanced SubStation Alpha script with word-level pop animation."""
+    # Inline colour tags use &HBBGGRR& (no alpha), unlike the style colours.
+    primary_inline = "&H" + primary_color[-6:] + "&"
+    highlight_inline = "&H" + highlight_color[-6:] + "&"
+
     header = f"""[Script Info]
 Title: Viral Kinetic Subtitles
 ScriptType: v4.00+
 WrapStyle: 0
 ScaledBorderAndShadow: yes
 YCbCr Matrix: TV.601
-PlayResX: 1080
-PlayResY: 1920
+PlayResX: {PLAY_RES_X}
+PlayResY: {PLAY_RES_Y}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_name},{font_size},{primary_color},&H000000FF,{outline_color},&H80000000,-1,0,0,0,100,100,2,0,1,6,2,{alignment},40,40,{margin_v},1
-Style: HeadlineBanner,{font_name},44,&H0000FFFF,&H000000FF,&H00000000,&HA0000000,-1,0,0,0,100,100,1,0,3,8,0,8,40,40,160,1
+Style: Default,{font_name},{font_size},{primary_color},&H000000FF,{outline_color},&H80000000,-1,0,0,0,100,100,1,0,1,7,3,{alignment},40,40,{margin_v},1
+Style: HeadlineBanner,{font_name},{DEFAULT_BANNER_SIZE},&H0000FFFF,&H000000FF,&H00000000,&HA0000000,-1,0,0,0,100,100,1,0,3,9,0,8,50,50,190,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    events = []
+    events: List[str] = []
 
-    # Optional viral hook headline banner at top of video for first 4.0 seconds
+    # Viral hook headline banner for the first ~3.6s, with a quick pop.
     if headline_banner and headline_banner.strip():
-        banner_clean = headline_banner.strip().upper()
-        events.append(f"Dialogue: 1,0:00:00.00,0:00:04.00,HeadlineBanner,,0,0,0,,{banner_clean}")
+        banner_clean = _ass_escape(headline_banner.strip().upper())
+        pop = r"{\fad(120,150)\fscx80\fscy80\t(0,140,\fscx104\fscy104)\t(140,220,\fscx100\fscy100)}"
+        events.append(f"Dialogue: 1,0:00:00.00,0:00:03.60,HeadlineBanner,,0,0,0,,{pop}{banner_clean}")
 
     for seg in segments:
         words = seg.get("words", [])
         if not words:
-            text = seg.get("text", "").strip().upper()
+            text = _ass_escape(str(seg.get("text", "")).strip().upper())
             if text:
-                start_str = _format_ass_timestamp(float(seg["start"]))
-                end_str = _format_ass_timestamp(float(seg["end"]))
-                events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{text}")
+                events.append(
+                    f"Dialogue: 0,{_format_ass_timestamp(float(seg['start']))},"
+                    f"{_format_ass_timestamp(float(seg['end']))},Default,,0,0,0,,{text}"
+                )
             continue
 
-        # Fast 2-to-3 word grouping for high retention
-        chunk_size = 3
-        for i in range(0, len(words), chunk_size):
-            chunk = words[i : i + chunk_size]
-            if not chunk:
-                continue
+        clean_words = [
+            {"word": str(w.get("word", "")).strip(), "start": float(w["start"]), "end": float(w["end"])}
+            for w in words
+            if str(w.get("word", "")).strip()
+        ]
+        if not clean_words:
+            continue
 
-            for active_idx, active_word in enumerate(chunk):
-                w_start = float(active_word["start"])
-                w_end = float(active_word["end"])
+        for block in _chunk_words(clean_words):
+            line_plain = _wrap_two_lines(block)
+            for idx, active in enumerate(block):
+                w_start = active["start"]
+                if idx + 1 < len(block):
+                    w_end = max(w_start + 0.05, block[idx + 1]["start"])
+                else:
+                    w_end = max(w_start + 0.10, active["end"])
 
-                line_parts = []
-                for idx, w in enumerate(chunk):
-                    word_clean = w["word"].strip().upper()
-                    if idx == active_idx:
-                        # Active word: electric highlight with 115% zoom pop
-                        line_parts.append(f"{{\\c{highlight_color}\\fscx115\\fscy115}}{word_clean}{{\\r}}")
+                parts = []
+                for j, w in enumerate(block):
+                    token = _ass_escape(w["word"].upper())
+                    if j == idx:
+                        parts.append(
+                            r"{\c" + highlight_inline +
+                            r"\fscx90\fscy90\t(0,110,\fscx108\fscy108)}" + token + r"{\r}"
+                        )
                     else:
-                        line_parts.append(f"{{\\c{primary_color}}}{word_clean}")
+                        parts.append(r"{\c" + primary_inline + r"}" + token)
 
-                line_text = " ".join(line_parts)
-                start_str = _format_ass_timestamp(w_start)
-                end_str = _format_ass_timestamp(w_end)
-                events.append(f"Dialogue: 0,{start_str},{end_str},Default,,0,0,0,,{line_text}")
+                events.append(
+                    f"Dialogue: 0,{_format_ass_timestamp(w_start)},"
+                    f"{_format_ass_timestamp(w_end)},Default,,0,0,0,,{' '.join(parts)}"
+                )
 
     content = header + "\n".join(events) + "\n"
     with open(out_ass_path, "w", encoding="utf-8") as f:
         f.write(content)
-
     return out_ass_path
 
 
@@ -111,16 +190,22 @@ def apply_ass_subtitles(
 ) -> str:
     """Burn kinetic ASS subtitles directly using FFmpeg with fontsdir."""
     ass_path = video_path + ".kinetic.ass"
-    fonts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "fonts")).replace("\\", "/").replace(":", "\\:")
+    fonts_dir = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "fonts")
+    ).replace("\\", "/").replace(":", "\\:")
     try:
-        generate_kinetic_ass_subtitles(segments, ass_path, headline_banner=headline_banner, font_name=font_name)
+        generate_kinetic_ass_subtitles(
+            segments, ass_path, headline_banner=headline_banner, font_name=font_name
+        )
         escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
         cmd = [
             "ffmpeg", "-y", "-loglevel", "error",
             "-i", video_path,
             "-vf", f"subtitles='{escaped_ass}':fontsdir='{fonts_dir}'",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+            "-pix_fmt", "yuv420p",
             "-c:a", "copy",
+            "-movflags", "+faststart",
             out_path,
         ]
         subprocess.run(cmd, check=True)
@@ -137,5 +222,8 @@ def apply_kinetic_captions(
     headline_banner: Optional[str] = None,
     font_name: str = "The Bold Font",
 ) -> str:
-    """Master entry point: uses ultra-fast, perfectly-synced kinetic ASS subtitle engine."""
-    return apply_ass_subtitles(video_path, segments or [], out_path, headline_banner=headline_banner, font_name=font_name)
+    """Master entry point: ultra-fast, perfectly-synced kinetic ASS subtitle engine."""
+    return apply_ass_subtitles(
+        video_path, segments or [], out_path,
+        headline_banner=headline_banner, font_name=font_name,
+    )

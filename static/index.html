@@ -617,9 +617,9 @@
       </div>
 
       <div class="field-group">
-        <label class="field-label">MediaPipe Centroid Smoothing Factor</label>
-        <input type="number" id="setSmoothing" class="text-input" step="0.01" min="0.02" max="0.25" value="0.08">
-        <span class="field-desc">0.08 = smooth cinematic panning. Lower = smoother/slower, Higher = snappier.</span>
+        <label class="field-label">Virtual Camera Stability (Reframe Safe Zone)</label>
+        <input type="number" id="setSmoothing" class="text-input" step="0.01" min="0.02" max="0.30" value="0.08">
+        <span class="field-desc">0.08 = balanced tracking. Lower = camera follows the speaker tightly (more motion); Higher = calmer, wider dead zone (less motion). Scene cuts always snap instantly.</span>
       </div>
 
       <div id="testResultBox" style="display: none; padding: 10px 14px; border-radius: 8px; font-size: 13px; font-family: 'JetBrains Mono', monospace; line-height: 1.4;"></div>
@@ -642,10 +642,10 @@
         <button class="close-btn" onclick="closeInfoModal()">×</button>
       </div>
       <div style="font-size: 14px; line-height: 1.6; color: #cbd5e1; display: flex; flex-direction: column; gap: 14px;">
-        <p><strong>1. Zero Cloud Bills:</strong> All heavy media tasks (Whisper audio transcription, MediaPipe BlazeFace centroid tracking, 9:16 vertical cropping, and kinetic subtitles) run 100% locally on your NVIDIA RTX 4050 GPU.</p>
+        <p><strong>1. Zero Cloud Bills:</strong> All heavy media tasks (Whisper audio transcription, scene-aware virtual-camera reframing, 9:16 vertical cropping, and kinetic subtitles) run 100% locally on your NVIDIA GPU. The reframe engine detects shots, snaps the framing on every cut, tracks the active speaker with a sticky lock, and automatically switches to a blurred-background layout for footage with no face (animation, slides, gameplay, screen recordings).</p>
         <p><strong>2. F5 Refresh Resilience:</strong> When you start a job, it executes in a persistent background worker thread and records progress to disk (<code>data/jobs.json</code>). You can refresh the page, close your browser, or restart without losing job progress.</p>
         <p><strong>3. OpenCode / DeepSeek Key:</strong> Paste your key in Settings. The pipeline hits DeepSeek's structured JSON API to locate viral hooks for under $0.01 per run.</p>
-        <p><strong>4. Output Folder:</strong> All finalized 1080x1920 vertical shorts are saved directly to <code>C:\Users\Kaan\Desktop\shorts_pipeline\output\</code>.</p>
+        <p><strong>4. Output Folder:</strong> All finalized 1080x1920 vertical shorts are saved directly to <code>C:\Users\Kaan\Desktop\shorts_pipeline\output\</code>. Each clip also gets an <code>.upload.txt</code> / <code>.upload.json</code> sidecar with a ready-to-post title, description, hashtags and viral score.</p>
         <p><strong>5. Automation with n8n:</strong> You can trigger jobs headlessly from n8n by sending an HTTP POST request to <code>http://127.0.0.1:8555/api/jobs</code>.</p>
         <p><strong>6. YouTube Shorts Music & 60s Copyright Rules:</strong> YouTube licenses commercial songs exclusively via the in-app <em>"Add Sound"</em> library on videos under 60 seconds. If commercial music is pre-burned into the MP4 file before uploading, YouTube Content ID can flag or demonetize it regardless of length. For 100% safety: use royalty-free ambient beats from our library, your own non-copyrighted tracks via the MP3 folder, or select <code>None (Add Sound in YouTube App)</code> and add trending sounds directly in YouTube at 5% volume.</p>
       </div>

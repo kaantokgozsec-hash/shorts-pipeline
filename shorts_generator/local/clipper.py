@@ -7,6 +7,7 @@ Pipeline per highlight:
 """
 
 import os
+import shutil
 from typing import Any, Dict, List, Optional
 
 from ..config import LOCAL_OUTPUT_DIR, SMOOTHING_FACTOR
@@ -80,14 +81,16 @@ def crop_clip_local(
     subbed_path = out_path + ".subbed.mp4"
     bgm_path = out_path + ".bgm.mp4"
     intro_path = out_path + ".intro.mp4"
+    staged_path = out_path + ".staged.mp4"
+    loud_path = out_path + ".loud.mp4"
 
     try:
         # Step 1: Subclip extraction with sample-accurate audio sync
         print(f"[clip] Cutting {start_time:.1f}s to {end_time:.1f}s...", flush=True)
         cut_subclip(source_path, start_time, end_time, cut_path)
 
-        # Step 2: MediaPipe Centroid Face Tracking & 9:16 Vertical Cropping
-        print("[clip] Tracking face centroid with MediaPipe...", flush=True)
+        # Step 2: Scene-aware face tracking & 9:16 vertical reframe
+        print("[clip] Reframing with scene-aware virtual camera...", flush=True)
         crop_vertical_mediapipe(
             cut_path,
             reframed_path,
@@ -112,6 +115,7 @@ def crop_clip_local(
         mix_background_music(subbed_path, bgm_path, bgm_type=bgm_type, volume=0.07)
 
         # Step 5: Fast Hyped Viral Hook Pre-Roll Card (Zero audio clash, zero mouth mismatch)
+        staged = staged_path
         if voiceover_hook and voiceover_hook.strip() and voice_name.lower() != "none":
             print(f"[clip] Synthesizing hyped AI hook pre-roll ({voice_name}): '{voiceover_hook}'...", flush=True)
             intro_card = create_hook_intro_card(
@@ -123,15 +127,25 @@ def crop_clip_local(
             )
             if intro_card and os.path.exists(intro_card):
                 print("[clip] Prepending fast hook intro card to short...", flush=True)
-                prepend_hook_to_video(intro_card, bgm_path, out_path)
+                prepend_hook_to_video(intro_card, bgm_path, staged)
             else:
-                shutil.copy2(bgm_path, out_path)
+                shutil.copy2(bgm_path, staged)
         else:
-            shutil.copy2(bgm_path, out_path)
+            shutil.copy2(bgm_path, staged)
+
+        # Step 6: Social loudness normalization (-14 LUFS, video stream-copied)
+        try:
+            from .voiceover import normalize_loudness
+            normalize_loudness(staged, loud_path, target_lufs=-14.0)
+            shutil.copy2(loud_path, out_path)
+        except Exception as e:  # noqa: BLE001
+            print(f"[clip] Loudness normalization skipped ({e}).", flush=True)
+            if os.path.abspath(staged) != os.path.abspath(out_path):
+                shutil.copy2(staged, out_path)
 
     finally:
         # Cleanup intermediate temporary files
-        for p in (cut_path, reframed_path, subbed_path, bgm_path, intro_path):
+        for p in (cut_path, reframed_path, subbed_path, bgm_path, intro_path, staged_path, loud_path):
             if os.path.exists(p):
                 try:
                     os.remove(p)

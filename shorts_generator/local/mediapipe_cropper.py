@@ -1,48 +1,55 @@
-"""MediaPipe-Powered Dynamic 9:16 Centroid Face Tracking & Cropper.
+"""Backwards-compatible entry points for the vertical reframe stage.
 
-Uses Google MediaPipe Tasks Vision (BlazeFace Short Range).
-Features:
-- Sub-millisecond face & landmark detection.
-- Exponential Moving Average (EMA) camera stabilization for buttery-smooth panning.
-- Automatic speaker / dominant face selection by bounding box area.
-- Graceful center-bias drift when no face is present (e.g. diagrams, slides).
-- Hardware-accelerated FFmpeg / NVENC video rendering pipeline.
+The heavy lifting now lives in :mod:`shorts_generator.local.reframe`, which
+replaced the old per-frame OpenCV EMA cropper. This module keeps the historical
+names (`cut_subclip`, `crop_vertical_mediapipe`) so the rest of the pipeline and
+any external callers keep working unchanged.
+
+What changed and why:
+  * Scene-aware virtual camera with a safe zone (no more EMA lag / snapping on
+    shot changes).
+  * Sticky speaker tracking (no more two-face flicker).
+  * Blurred-background layout for shots with no usable subject (animation,
+    slides, gameplay, screen recordings) instead of a random 9:16 slice.
+  * One native FFmpeg render via `sendcmd`, so no more lossy `mp4v`
+    intermediate and no more sub-HD upscaling artefacts.
 """
+
+from __future__ import annotations
 
 import os
 import subprocess
-import urllib.request
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Optional
 
-import cv2
-import numpy as np
+from .reframe import (
+    analyze,
+    build_trajectory,
+    delivery_size,
+    ensure_model_exists,
+    parse_ratio,
+    reframe_vertical,
+)
 
-MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite"
-MODEL_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "models", "blaze_face_short_range.tflite")
+# Legacy alias kept for callers that referenced the old private helper.
+_ensure_model_exists = ensure_model_exists
 
-
-def _ensure_model_exists() -> str:
-    """Ensure BlazeFace model is downloaded locally."""
-    model_abs = os.path.abspath(MODEL_PATH)
-    os.makedirs(os.path.dirname(model_abs), exist_ok=True)
-    if not os.path.exists(model_abs) or os.path.getsize(model_abs) == 0:
-        print(f"[cropper] Downloading MediaPipe model to {model_abs}...", flush=True)
-        urllib.request.urlretrieve(MODEL_URL, model_abs)
-    return model_abs
-
-
-def _parse_ratio(aspect_ratio: str) -> float:
-    """Parse '9:16' -> 9/16, '1:1' -> 1.0, '4:5' -> 0.8."""
-    try:
-        w, h = aspect_ratio.split(":")
-        return float(w) / float(h)
-    except Exception:
-        return 9.0 / 16.0
+# Re-exported for callers/tests that referenced the old symbol.
+__all__ = [
+    "cut_subclip",
+    "crop_vertical_mediapipe",
+    "render_reframe_segment",
+    "_ensure_model_exists",
+    "parse_ratio",
+]
 
 
-def cut_subclip(source_path: str, start: float, end: float, out_path: str) -> str:
-    """Cut source video precisely to [start, end] with frame-accurate audio sync."""
+def cut_subclip(source_path: str, start: float, end: float, out_path: str,
+                crf: int = 16) -> str:
+    """Cut the source to [start, end] with frame-accurate a/v sync.
+
+    Audio is normalised to 48 kHz stereo so the later concat/mix stages never
+    have to resample and desync.
+    """
     dur = max(0.5, end - start)
     cmd = [
         "ffmpeg", "-y", "-loglevel", "error",
@@ -50,12 +57,29 @@ def cut_subclip(source_path: str, start: float, end: float, out_path: str) -> st
         "-i", source_path,
         "-t", f"{dur:.3f}",
         "-avoid_negative_ts", "make_zero",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-        "-c:a", "aac", "-b:a", "192k",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf),
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k",
+        "-movflags", "+faststart",
         out_path,
     ]
     subprocess.run(cmd, check=True)
     return out_path
+
+
+def _smoothing_to_safe_zone(smoothing_factor: Optional[float]) -> float:
+    """Map the legacy 0.02-0.25 'smoothing factor' slider to a safe-zone width.
+
+    Old meaning: EMA alpha. New meaning: how far the subject may drift before
+    the camera moves. Higher value = calmer, wider dead zone.
+    """
+    if smoothing_factor is None:
+        return 0.22
+    try:
+        s = float(smoothing_factor)
+    except (TypeError, ValueError):
+        return 0.22
+    return max(0.12, min(0.40, 0.10 + s * 1.5))
 
 
 def crop_vertical_mediapipe(
@@ -64,109 +88,30 @@ def crop_vertical_mediapipe(
     aspect_ratio: str = "9:16",
     smoothing_factor: float = 0.08,
 ) -> str:
-    """Reframe 16:9 landscape to 9:16 vertical keeping speaker centered using MediaPipe.
-    
-    Args:
-        in_path: Input subclip video path.
-        out_path: Output 9:16 vertical video path.
-        aspect_ratio: Target aspect ratio ('9:16').
-        smoothing_factor: EMA alpha (0.05 = heavy dampening, 0.15 = more responsive).
-    """
-    import mediapipe as mp
+    """Reframe a landscape subclip into the target vertical aspect ratio.
 
-    model_file = _ensure_model_exists()
-    base_options = mp.tasks.BaseOptions(model_asset_path=model_file)
-    options = mp.tasks.vision.FaceDetectorOptions(
-        base_options=base_options,
-        running_mode=mp.tasks.vision.RunningMode.IMAGE,
-        min_detection_confidence=0.45,
+    Signature kept for backwards compatibility; ``smoothing_factor`` now tunes
+    the camera's safe-zone width instead of an EMA alpha.
+    """
+    return reframe_vertical(
+        in_path,
+        out_path,
+        aspect_ratio=aspect_ratio,
+        safe_zone_ratio=_smoothing_to_safe_zone(smoothing_factor),
     )
 
-    target_ratio = _parse_ratio(aspect_ratio)
-    cap = cv2.VideoCapture(in_path)
-    if not cap.isOpened():
-        raise RuntimeError(f"Could not open video file: {in_path}")
 
-    src_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-    src_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-
-    # Calculate optimal crop window dimensions
-    if target_ratio < src_w / src_h:
-        crop_h = src_h
-        crop_w = int(crop_h * target_ratio)
-    else:
-        crop_w = src_w
-        crop_h = int(crop_w / target_ratio)
-
-    crop_w = max(2, crop_w - (crop_w % 2))
-    crop_h = max(2, crop_h - (crop_h % 2))
-
-    silent_temp = out_path + ".silent.mp4"
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-    writer = cv2.VideoWriter(silent_temp, fourcc, fps, (crop_w, crop_h))
-
-    current_cx = src_w / 2.0
-    default_cx = src_w / 2.0
-
-    with mp.tasks.vision.FaceDetector.create_from_options(options) as detector:
-        while True:
-            ret, frame = cap.read()
-            if not ret:
-                break
-
-            # Convert BGR to RGB for MediaPipe Image
-            rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
-            detection_result = detector.detect(mp_image)
-
-            target_cx = None
-            if detection_result.detections:
-                best_area = -1.0
-                best_cx = None
-                for detection in detection_result.detections:
-                    bbox = detection.bounding_box
-                    area = bbox.width * bbox.height
-                    if area > best_area:
-                        best_area = area
-                        best_cx = bbox.origin_x + bbox.width / 2.0
-
-                if best_cx is not None:
-                    target_cx = best_cx
-
-            # Relaxation towards center if no face is visible
-            if target_cx is None:
-                target_cx = default_cx * 0.2 + current_cx * 0.8
-
-            # Exponential Moving Average for camera pan smoothing
-            current_cx = current_cx * (1.0 - smoothing_factor) + target_cx * smoothing_factor
-
-            # Clamp window inside boundaries
-            x0 = int(current_cx - crop_w / 2.0)
-            x0 = max(0, min(src_w - crop_w, x0))
-            y0 = max(0, (src_h - crop_h) // 2)
-
-            cropped = frame[y0 : y0 + crop_h, x0 : x0 + crop_w]
-            writer.write(cropped)
-
-    cap.release()
-    writer.release()
-
-    # Mux original audio onto reframed video with exact frame rate lock
-    cmd = [
-        "ffmpeg", "-y", "-loglevel", "error",
-        "-r", f"{fps}",
-        "-i", silent_temp,
-        "-i", in_path,
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-        "-c:a", "aac", "-b:a", "192k",
-        "-map", "0:v:0", "-map", "1:a:0?",
-        "-shortest",
-        out_path,
-    ]
-    subprocess.run(cmd, check=True)
-
-    if os.path.exists(silent_temp):
-        os.remove(silent_temp)
-
+def render_reframe_segment(in_path: str, out_path: str, start: float, end: float,
+                           aspect_ratio: str = "9:16") -> str:
+    """Convenience: cut + reframe in one call (used by tests/tools)."""
+    tmp = out_path + ".cut.mp4"
+    try:
+        cut_subclip(in_path, start, end, tmp)
+        crop_vertical_mediapipe(tmp, out_path, aspect_ratio=aspect_ratio)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
     return out_path

@@ -204,6 +204,33 @@ def prepend_hook_to_video(
         return out_path
 
 
+def normalize_loudness(
+    video_path: str,
+    out_path: str,
+    target_lufs: float = -14.0,
+    true_peak: float = -1.5,
+) -> str:
+    """Normalise programme loudness for social platforms (video stream-copied).
+
+    TikTok / Reels / Shorts normalise playback to roughly -14 LUFS. Delivering a
+    clip that already sits there means it is not turned down (or boosted into
+    clipping) by the platform, so it sounds as loud as the competition.
+    """
+    ffmpeg = get_ffmpeg_path()
+    loud = f"loudnorm=I={target_lufs}:TP={true_peak}:LRA=11:print_format=summary"
+    cmd = [
+        ffmpeg, "-y", "-loglevel", "error",
+        "-i", video_path,
+        "-af", loud,
+        "-c:v", "copy",
+        "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k",
+        "-movflags", "+faststart",
+        out_path,
+    ]
+    subprocess.run(cmd, check=True)
+    return out_path
+
+
 def mix_background_music(
     video_path: str,
     out_path: str,

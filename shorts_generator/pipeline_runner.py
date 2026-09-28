@@ -10,6 +10,7 @@ Executes the end-to-end generation process in a detached background thread:
 Updates persistent disk state continuously so browser refresh (F5) preserves all progress.
 """
 
+import json
 import os
 import sys
 import threading
@@ -17,11 +18,56 @@ import traceback
 from typing import Dict, List, Optional
 
 from . import data_manager
-from .highlights import get_highlights
+from .highlights import build_upload_kit, get_highlights
 from .local.clipper import crop_highlights_local
 from .local.downloader import download_youtube_local
 from .local.llm import call_local_llm
 from .local.transcriber import transcribe_local
+
+
+def _write_upload_sidecars(out_path: str, short: Dict) -> Dict[str, str]:
+    """Write the posting kit next to the clip as .json + .txt."""
+    base = os.path.splitext(out_path)[0]
+    json_path = base + ".upload.json"
+    txt_path = base + ".upload.txt"
+    kit = {
+        "title": short.get("upload_title") or short.get("title", ""),
+        "description": short.get("upload_description", ""),
+        "hashtags": short.get("hashtags", []),
+        "hashtags_text": short.get("hashtags_text", ""),
+        "score": short.get("score"),
+        "hook_sentence": short.get("hook_sentence", ""),
+        "virality_reason": short.get("virality_reason", ""),
+        "start_time": short.get("start_time"),
+        "end_time": short.get("end_time"),
+        "clip_file": os.path.basename(out_path),
+    }
+    written = {}
+    try:
+        with open(json_path, "w", encoding="utf-8") as f:
+            json.dump(kit, f, ensure_ascii=False, indent=2)
+        written["upload_json"] = json_path
+    except Exception as e:  # noqa: BLE001
+        print(f"[pipeline] could not write upload json: {e}", flush=True)
+
+    try:
+        text = "\n".join([
+            f"TITLE: {kit['title']}",
+            "",
+            f"DESCRIPTION:\n{kit['description']}" if kit["description"] else "DESCRIPTION:",
+            "",
+            f"HASHTAGS: {kit['hashtags_text'] or ' '.join('#' + t for t in kit['hashtags'])}",
+            "",
+            f"HOOK: {kit['hook_sentence']}",
+            f"WHY IT WORKS: {kit['virality_reason']}",
+            f"VIRAL SCORE: {kit['score']}",
+        ])
+        with open(txt_path, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+        written["upload_txt"] = txt_path
+    except Exception as e:  # noqa: BLE001
+        print(f"[pipeline] could not write upload txt: {e}", flush=True)
+    return written
 
 
 def _execute_pipeline_job(job_id: str):
@@ -64,7 +110,7 @@ def _execute_pipeline_job(job_id: str):
             stage="[1/5] Connecting to YouTube / preparing stream...",
             log_line=f"Fetching video source: {url}",
         )
-        source_path = download_youtube_local(url, fmt="720", progress_callback=on_download_progress)
+        source_path = download_youtube_local(url, fmt="1080", progress_callback=on_download_progress)
         source_name = os.path.basename(source_path)
         data_manager.update_job(
             job_id,
@@ -116,6 +162,17 @@ def _execute_pipeline_job(job_id: str):
             raise RuntimeError("LLM highlight scoring returned 0 candidate clips.")
 
         top = sorted(all_highlights, key=lambda h: int(h.get("score", 0)), reverse=True)[:num_clips]
+
+        # Best-effort posting kit (title / description / hashtags) for each clip.
+        try:
+            data_manager.update_job(
+                job_id,
+                stage=f"[3/5] Writing upload titles & hashtags with {provider.upper()}...",
+            )
+            build_upload_kit(top, call_local_llm)
+        except Exception as e:  # noqa: BLE001
+            print(f"[pipeline] upload kit failed: {e}", flush=True)
+
         data_manager.update_job(
             job_id,
             progress=70,
@@ -174,10 +231,17 @@ def _execute_pipeline_job(job_id: str):
                 "virality_reason": h.get("virality_reason", ""),
                 "start_time": h.get("start_time"),
                 "end_time": h.get("end_time"),
+                "upload_title": h.get("upload_title", ""),
+                "upload_description": h.get("upload_description", ""),
+                "hashtags": h.get("hashtags", []),
+                "hashtags_text": h.get("hashtags_text", ""),
                 "filename": out_filename,
                 "file_path": out_path,
                 "file_size": os.path.getsize(out_path) if os.path.exists(out_path) else 0,
             })
+
+            sidecars = _write_upload_sidecars(out_path, rendered_shorts[-1])
+            rendered_shorts[-1].update(sidecars)
 
             data_manager.update_job(
                 job_id,

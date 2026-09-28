@@ -3,6 +3,7 @@
 Reads a local media file and returns the same shape the highlight generator
 expects: {duration, segments[start, end, text]}.
 """
+import json
 import os
 import re
 from pathlib import Path
@@ -16,6 +17,12 @@ def _transcript_cache_path(media_path: str) -> Path:
     cache_dir = Path(LOCAL_OUTPUT_DIR)
     cache_dir.mkdir(parents=True, exist_ok=True)
     return cache_dir / (Path(media_path).stem + ".srt")
+
+
+def _transcript_json_path(media_path: str) -> Path:
+    """Sidecar cache that preserves word-level timestamps (the .srt cannot)."""
+    srt = _transcript_cache_path(media_path)
+    return srt.with_name(srt.stem + ".words.json")
 
 
 def _format_srt_timestamp(seconds: float) -> str:
@@ -50,6 +57,14 @@ def _write_srt_cache(media_path: str, transcript: Dict) -> Path:
         lines.append("")
 
     cache_path.write_text("\n".join(lines), encoding="utf-8")
+    # Persist the full transcript (with word timestamps) so cache hits keep
+    # karaoke-quality captions instead of degrading to whole-segment lines.
+    try:
+        _transcript_json_path(media_path).write_text(
+            json.dumps(transcript, ensure_ascii=False), encoding="utf-8"
+        )
+    except Exception as e:  # noqa: BLE001
+        print(f"[transcribe/local] could not write word cache: {e}", flush=True)
     return cache_path
 
 
@@ -102,28 +117,38 @@ def transcribe_local(
 ) -> Dict:
     """Run faster-whisper on a local file path, caching the result as .srt."""
     cache_path = _transcript_cache_path(media_path)
-    if cache_path.exists():
-        source_mtime = os.path.getmtime(media_path)
-        cache_mtime = cache_path.stat().st_mtime
-        if cache_mtime >= source_mtime:
-            print(f"[transcribe/local] reusing cached transcript: {cache_path}", flush=True)
-            cached = _load_srt_cache(cache_path)
-            # Treat empty cache as invalid (likely from a failed/partial run) — delete and re-transcribe
-            if not cached["segments"] or cached["duration"] <= 0.0:
-                print(f"[transcribe/local] cache is empty/invalid, deleting: {cache_path}", flush=True)
-                cache_path.unlink(missing_ok=True)
-            else:
-                print(
-                    f"[transcribe/local] {len(cached['segments'])} cached segments, "
-                    f"{cached['duration']:.0f}s of audio",
-                    flush=True,
-                )
-                if progress_callback:
-                    try:
-                        progress_callback(cached["duration"], cached["duration"])
-                    except Exception:
-                        pass
-                return cached
+    json_path = _transcript_json_path(media_path)
+    source_mtime = os.path.getmtime(media_path) if os.path.exists(media_path) else 0.0
+
+    cached = None
+    if json_path.exists() and json_path.stat().st_mtime >= source_mtime:
+        try:
+            loaded = json.loads(json_path.read_text(encoding="utf-8"))
+            if loaded.get("segments") and loaded.get("duration", 0) > 0:
+                cached = loaded
+        except Exception:
+            cached = None
+    if cached is None and cache_path.exists() and cache_path.stat().st_mtime >= source_mtime:
+        cached = _load_srt_cache(cache_path)
+
+    if cached is not None:
+        if not cached.get("segments") or cached.get("duration", 0.0) <= 0.0:
+            print(f"[transcribe/local] cache is empty/invalid, deleting: {cache_path}", flush=True)
+            cache_path.unlink(missing_ok=True)
+            json_path.unlink(missing_ok=True)
+        else:
+            has_words = any(s.get("words") for s in cached["segments"])
+            print(
+                f"[transcribe/local] {len(cached['segments'])} cached segments, "
+                f"{cached['duration']:.0f}s of audio, word-level={has_words}",
+                flush=True,
+            )
+            if progress_callback:
+                try:
+                    progress_callback(cached["duration"], cached["duration"])
+                except Exception:
+                    pass
+            return cached
 
     try:
         from faster_whisper import WhisperModel  # type: ignore

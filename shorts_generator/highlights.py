@@ -47,20 +47,39 @@ Content type: {content_type} | Density: {density}
 
 Your task: identify the most viral-worthy highlights from the transcript.
 
+Retention shape every clip must have:
+- OPEN (0-3s) with the hook: the single most curiosity-inducing line in the segment. The clip MUST open on a complete sentence — never mid-sentence, never on a filler word ("so", "and", "um", "like").
+- TENSION (3-15s): the open loop / problem / setup that makes the viewer need the answer.
+- PAYOFF (final third): the reveal, punchline, number, or actionable takeaway. The clip MUST end after a complete thought, never truncated mid-sentence.
+
 Rules:
-- Every highlight must open with a strong HOOK — a line that grabs attention within the first 3 seconds
-- Duration sweet spot: 45-90 seconds. Go shorter (20-44s) only for a perfect standalone one-liner. Go longer (91-180s) only when a story arc needs full context to land
-- Never cut mid-sentence or mid-thought — each clip must feel complete and self-contained
-- Clips must not overlap significantly with each other
-- Score 0-100 on viral potential (not general quality)
+- Duration sweet spot: 20-45 seconds. Go shorter (15-19s) only for a perfect standalone one-liner. Go longer (46-60s) only when a story arc needs the full context to land.
+- Never cut mid-sentence or mid-thought — each clip must feel complete and self-contained.
+- Prefer clips containing concrete numbers, names, stakes, or a direct address to the viewer ("you"). These over-perform.
+- Clips must not overlap significantly with each other.
+- Score 0-100 on viral potential (not general quality).
 - {num_clips_instruction}
-- For each highlight, identify the single best "hook_sentence" — the opening line that would make someone stop scrolling
+- For each highlight, identify the single best "hook_sentence" — the exact opening line that would make someone stop scrolling.
 - Write a hyper-fast 4-7 word "voiceover_hook" that an energetic human creator shouts in the first second to spike dopamine and stop scrolling. Must sound like an urgent human, NEVER robotic or formal AI prose (e.g. "Wait, stop scrolling right now!", "You need to hear this!", "Stop making this huge mistake!", "Nobody talks about this trick!")
 - Write a short, punchy 2-4 word "headline_banner" to display as a bold sticker badge (e.g. "STOP DOING THIS", "HUGE SECRET", "NOBODY TELLS YOU")
 - Explain in one sentence why this clip is viral ("virality_reason")
 
 Respond ONLY with valid JSON (no markdown, no explanation):
 {{"highlights":[{{"title":"string","start_time":float,"end_time":float,"score":int,"hook_sentence":"string","voiceover_hook":"string","headline_banner":"string","virality_reason":"string"}}]}}"""
+
+
+UPLOAD_KIT_PROMPT = """You are a YouTube/TikTok growth strategist. For each clip below, write the upload metadata that maximises click-through and reach.
+
+Rules:
+- "title": <= 60 characters, curiosity-driven, front-load the hook. No clickbait lies, no ALL CAPS, at most one emoji.
+- "description": 1-2 short sentences plus 3-5 relevant hashtags. Mention the topic concretely.
+- "hashtags": 5-8 lowercase tags without the # symbol, mixing broad and niche.
+
+Clips:
+{clips}
+
+Respond ONLY with valid JSON:
+{{"kits":[{{"index":int,"title":"string","description":"string","hashtags":["string"]}}]}}"""
 
 
 CHUNK_SIZE_SECONDS = 1200       # 20-min chunks for long videos
@@ -273,6 +292,174 @@ def dedupe_highlights(highlights: List[Dict]) -> List[Dict]:
     return kept
 
 
+# --------------------------------------------------------------------------- #
+# Boundary snapping + heuristic re-ranking
+# --------------------------------------------------------------------------- #
+
+_HOOK_KEYWORDS = (
+    "secret", "nobody", "mistake", "never", "always", "truth", "actually",
+    "wrong", "biggest", "worst", "best", "stop", "most", "proven", "science",
+    "money", "million", "billion", "percent", "free", "why", "how", "you",
+)
+
+
+def _transcript_units(transcript: Dict) -> List[Dict]:
+    """Flat list of timed units; each flags whether it ends a sentence."""
+    units: List[Dict] = []
+    for seg in transcript.get("segments", []):
+        words = seg.get("words") or []
+        if words:
+            for w in words:
+                text = str(w.get("word", "")).strip()
+                if not text:
+                    continue
+                units.append({
+                    "start": float(w["start"]),
+                    "end": float(w["end"]),
+                    "text": text,
+                    "sent": text[-1:] in (".", "!", "?"),
+                })
+        else:
+            text = str(seg.get("text", "")).strip()
+            if text:
+                units.append({
+                    "start": float(seg["start"]),
+                    "end": float(seg["end"]),
+                    "text": text,
+                    "sent": True,  # a caption segment is a complete line
+                })
+    units.sort(key=lambda u: u["start"])
+    return units
+
+
+def snap_highlights_to_transcript(
+    highlights: List[Dict],
+    transcript: Dict,
+    max_pull: float = 4.0,
+) -> List[Dict]:
+    """Grow each clip to start/end on complete sentences.
+
+    The model returns approximate times; without this an export can open on
+    "and then I" or stop half-way through the payoff. We walk back to the
+    start of the containing sentence and forward to its end, capped so a bad
+    guess can't balloon the clip.
+    """
+    units = _transcript_units(transcript)
+    if not units:
+        return highlights
+    duration = float(transcript.get("duration") or units[-1]["end"])
+    out: List[Dict] = []
+
+    for h in highlights:
+        try:
+            start = float(h["start_time"])
+            end = float(h["end_time"])
+        except (KeyError, TypeError, ValueError):
+            continue
+
+        i0 = next((i for i, u in enumerate(units) if u["end"] > start + 0.05), None)
+        i1 = max((i for i, u in enumerate(units) if u["start"] < end), default=None)
+        if i0 is None or i1 is None or i1 < i0:
+            continue
+
+        j = i0
+        while j > 0 and not units[j - 1]["sent"] and (units[i0]["start"] - units[j - 1]["start"]) <= max_pull:
+            j -= 1
+        new_start = units[j]["start"]
+        if 0 <= start - new_start <= max_pull:
+            start = new_start
+
+        k = i1
+        while k + 1 < len(units) and not units[k]["sent"] and (units[k + 1]["end"] - units[i1]["end"]) <= max_pull:
+            k += 1
+        new_end = units[k]["end"]
+        if 0 <= new_end - end <= max_pull:
+            end = new_end
+
+        start = max(0.0, start)
+        end = min(end, duration)
+        if end - start < 3.0:
+            continue
+
+        h = dict(h)
+        h["start_time"] = round(start, 2)
+        h["end_time"] = round(end, 2)
+        out.append(h)
+    return out
+
+
+def rerank_highlights(highlights: List[Dict]) -> List[Dict]:
+    """Nudge scores with cheap, proven virality signals from the text itself."""
+    for h in highlights:
+        score = int(h.get("score", 0))
+        text = " ".join(str(h.get(k, "")) for k in ("title", "hook_sentence", "virality_reason")).lower()
+        bonus = sum(1 for kw in _HOOK_KEYWORDS if kw in text)
+        if re.search(r"\d", text):
+            bonus += 2
+        if "?" in str(h.get("hook_sentence", "")):
+            bonus += 1
+        try:
+            dur = float(h["end_time"]) - float(h["start_time"])
+        except (KeyError, TypeError, ValueError):
+            dur = 0.0
+        if not (12.0 <= dur <= 60.0):
+            bonus -= 3
+        h["score"] = max(0, min(100, score + max(-5, min(bonus, 8))))
+    return highlights
+
+
+def build_upload_kit(highlights: List[Dict], llm_fn: LLMFn) -> List[Dict]:
+    """Ask the LLM for posting metadata (title / description / hashtags)."""
+    if not highlights:
+        return highlights
+
+    def _defaults(h: Dict) -> Dict:
+        h.setdefault("upload_title", h.get("title", ""))
+        h.setdefault("upload_description", "")
+        h.setdefault("hashtags", [])
+        h.setdefault("hashtags_text", "")
+        return h
+
+    lines = []
+    for i, h in enumerate(highlights, 1):
+        try:
+            dur = float(h["end_time"]) - float(h["start_time"])
+        except (KeyError, TypeError, ValueError):
+            dur = 0.0
+        lines.append(
+            f'{i}. title="{h.get("title", "")}" '
+            f'hook="{h.get("hook_sentence", "")}" '
+            f'reason="{h.get("virality_reason", "")}" duration={dur:.0f}s'
+        )
+
+    try:
+        raw = llm_fn(UPLOAD_KIT_PROMPT.format(clips="\n".join(lines)))
+        data = _parse_json_loose(raw)
+        kits = {}
+        for k in data.get("kits", []) or []:
+            if isinstance(k, dict):
+                try:
+                    kits[int(k.get("index"))] = k
+                except (TypeError, ValueError):
+                    continue
+        for i, h in enumerate(highlights, 1):
+            k = kits.get(i) or {}
+            h["upload_title"] = str(k.get("title") or h.get("title", "")).strip()
+            h["upload_description"] = str(k.get("description") or "").strip()
+            tags = k.get("hashtags") or []
+            if isinstance(tags, str):
+                tags = [t for t in re.split(r"[,\s]+", tags) if t]
+            tags = [str(t).lstrip("#").strip() for t in tags if str(t).strip()][:8]
+            h["hashtags"] = tags
+            h["hashtags_text"] = " ".join("#" + t for t in tags)
+            _defaults(h)
+    except Exception as e:  # noqa: BLE001
+        print(f"[highlights] upload-kit generation failed ({e}); using clip titles.", flush=True)
+        for h in highlights:
+            _defaults(h)
+    return highlights
+
+
 def get_highlights(
     transcript: Dict,
     num_clips: int = 3,
@@ -301,10 +488,17 @@ def get_highlights(
                 h["start_time"] = float(h["start_time"]) + offset
                 h["end_time"] = float(h["end_time"]) + offset
                 all_highlights.append(h)
-        highlights = dedupe_highlights(all_highlights)
+        candidates = all_highlights
     else:
         text = build_transcript_text(transcript)
         result = call_highlight_api(text, content_info, duration, num_clips=num_clips, llm_fn=llm_fn)
-        highlights = dedupe_highlights(result.get("highlights", []))
+        candidates = result.get("highlights", [])
 
-    return {"highlights": highlights}
+    # Re-rank, collapse overlaps, then grow every clip to complete sentences.
+    candidates = rerank_highlights(candidates)
+    candidates = dedupe_highlights(candidates)
+    snapped = snap_highlights_to_transcript(candidates, transcript)
+    if snapped:
+        candidates = dedupe_highlights(snapped)
+
+    return {"highlights": candidates}
