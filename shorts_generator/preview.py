@@ -143,7 +143,7 @@ def _draw_layout_diagram(draw: ImageDraw.ImageDraw, layout_mode: str, font: Imag
 
 def render_caption_preview(
     font_name: str = "The Bold Font",
-    font_size: int = 104,
+    font_size: int = 72,
     primary_color: str = "#FFFFFF",
     highlight_color: str = "#FFE600",
     headline_banner: str = "HUGE MISTAKE",

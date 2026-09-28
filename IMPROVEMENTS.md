@@ -85,7 +85,7 @@ Now a thin compatibility layer over `reframe.py`; keeps `cut_subclip` and
 - **Semantic chunking** — breaks on punctuation, a character budget and a max
   on-screen duration (no more fixed 3-word lines).
 - **One-word-at-a-time karaoke** with a 90%→108% pop over 110 ms.
-- **Correct caption size** (104 px default on a native 1080×1920 canvas).
+- **Correct caption size** (72 px default on a native 1080×1920 canvas, 4-word / 1-line blocks, lower third).
 - **Pop-in headline banner** with proper safe-zone margins.
 
 ### 2.5 `highlights.py` (virality)

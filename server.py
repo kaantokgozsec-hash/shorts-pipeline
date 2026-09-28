@@ -71,7 +71,7 @@ class CreateJobRequest(BaseModel):
     bgm_type: Optional[str] = "snowfall_ambient"
     voice_name: Optional[str] = "en-US-AndrewMultilingualNeural"
     layout_mode: Optional[str] = "auto"
-    caption_size: Optional[int] = 104
+    caption_size: Optional[int] = 72
     caption_color: Optional[str] = "#FFFFFF"
     highlight_color: Optional[str] = "#FFE600"
 
@@ -92,7 +92,7 @@ def serve_index():
 
 class PreviewRequest(BaseModel):
     font_name: str = "The Bold Font"
-    font_size: int = 104
+    font_size: int = 72
     primary_color: str = "#FFFFFF"
     highlight_color: str = "#FFE600"
     headline_banner: str = "HUGE MISTAKE"
@@ -268,7 +268,7 @@ def enqueue_job(req: CreateJobRequest):
         bgm_type=req.bgm_type or "snowfall_ambient",
         voice_name=req.voice_name or "en-US-AndrewMultilingualNeural",
         layout_mode=req.layout_mode or "auto",
-        caption_size=req.caption_size or 104,
+        caption_size=req.caption_size or 72,
         caption_color=req.caption_color or "#FFFFFF",
         highlight_color=req.highlight_color or "#FFE600",
     )

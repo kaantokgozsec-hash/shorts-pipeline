@@ -143,7 +143,7 @@ def create_job(
     bgm_type: str = "snowfall_ambient",
     voice_name: str = "en-US-AndrewMultilingualNeural",
     layout_mode: str = "auto",
-    caption_size: int = 104,
+    caption_size: int = 72,
     caption_color: str = "#FFFFFF",
     highlight_color: str = "#FFE600",
 ) -> Dict[str, Any]:

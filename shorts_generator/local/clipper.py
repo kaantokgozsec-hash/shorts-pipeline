@@ -75,7 +75,7 @@ def crop_clip_local(
     font_name: str = "The Bold Font",
     voice_name: str = "en-US-AndrewMultilingualNeural",
     layout_mode: str = "auto",
-    caption_size: int = 104,
+    caption_size: int = 72,
     caption_color: str = "#FFFFFF",
     highlight_color: str = "#FFE600",
 ) -> str:

@@ -23,9 +23,12 @@ from typing import Dict, List, Optional
 PLAY_RES_X = 1080
 PLAY_RES_Y = 1920
 
-DEFAULT_FONT_SIZE = 104
-DEFAULT_BANNER_SIZE = 68
-DEFAULT_MARGIN_V = 420          # lift captions above TikTok / Shorts UI chrome
+DEFAULT_FONT_SIZE = 72
+DEFAULT_BANNER_SIZE = 54
+DEFAULT_MARGIN_V = 360         # lower third, clear of the Shorts UI
+MAX_WORDS_PER_BLOCK = 4        # punchy 1-line blocks
+MAX_CHARS_PER_BLOCK = 16
+MAX_BLOCK_DURATION = 1.6
 
 
 def _format_ass_timestamp(seconds: float) -> str:
@@ -51,10 +54,16 @@ def _ass_escape(text: str) -> str:
 
 def _chunk_words(
     words: List[Dict],
-    max_chars: int = 18,
-    max_duration: float = 1.8,
+    max_chars: int = MAX_CHARS_PER_BLOCK,
+    max_duration: float = MAX_BLOCK_DURATION,
+    max_words: int = MAX_WORDS_PER_BLOCK,
 ) -> List[List[Dict]]:
-    """Group words into caption blocks by punctuation, length and duration."""
+    """Group words into short 1-line caption blocks.
+
+    Breaks on sentence punctuation, a word budget, a character budget and a
+    max on-screen duration — whichever comes first. Keeping blocks to ~4 words
+    is what makes the caption read as a caption instead of a paragraph.
+    """
     blocks: List[List[Dict]] = []
     current: List[Dict] = []
     block_start = 0.0
@@ -69,7 +78,11 @@ def _chunk_words(
         candidate_len = sum(len(str(x.get("word", "")).strip()) + 1 for x in current) + len(text)
         candidate_dur = float(w["end"]) - block_start
 
-        if current and (candidate_len > max_chars or candidate_dur > max_duration):
+        if current and (
+            candidate_len > max_chars
+            or candidate_dur > max_duration
+            or len(current) >= max_words
+        ):
             blocks.append(current)
             current = []
             block_start = float(w["start"])

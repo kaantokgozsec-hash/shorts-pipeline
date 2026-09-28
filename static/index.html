@@ -366,8 +366,8 @@
                 </div>
               </div>
               <div style="margin-top:16px;">
-                <label class="label">Caption size <span id="capSizeValue" class="kbd">104px</span></label>
-                <input type="range" id="captionSizeInput" min="64" max="140" step="2" value="104" oninput="onCapSizeInput(this.value)">
+                <label class="label">Caption size <span id="capSizeValue" class="kbd">72px</span></label>
+                <input type="range" id="captionSizeInput" min="48" max="130" step="2" value="72" oninput="onCapSizeInput(this.value)">
               </div>
             </div>
             <div class="card-body">
@@ -613,7 +613,7 @@
     async function renderPreview() {
       const payload = {
         font_name: document.getElementById('fontInput').value || 'The Bold Font',
-        font_size: parseInt(document.getElementById('captionSizeInput').value, 10) || 104,
+        font_size: parseInt(document.getElementById('captionSizeInput').value, 10) || 72,
         primary_color: document.getElementById('captionColorInput').value,
         highlight_color: document.getElementById('highlightColorInput').value,
         headline_banner: document.getElementById('bannerTextInput').value,

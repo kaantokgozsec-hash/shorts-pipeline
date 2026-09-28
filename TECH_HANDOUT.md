@@ -136,9 +136,9 @@ To convert 16:9 widescreen into 9:16 vertical shorts without letterboxing, the e
   * *Bebas Neue* (Tall documentary clean)
   * *Montserrat Black* (Modern minimalist)
   * *Bangers* (High-energy comic book style)
-* **Semantic Chunking:** Caption blocks break on sentence punctuation, a character budget (18 chars) and a maximum on-screen duration (1.8s) rather than a fixed word count, so no line dangles an orphan word or lingers for seconds.
+* **Semantic Chunking:** Caption blocks break on sentence punctuation, a 4-word / 16-character budget and a maximum on-screen duration (1.6s), so a caption is a short one-line phrase rather than a paragraph.
 * **Word Highlighting:** Single-word karaoke — the active word is highlighted in vibrant electric yellow (`#FFE600`) with a 90%→108% scale pop over 110 ms; inactive words render white with a heavy dark outline.
-* **Correct Sizing:** `PlayResX/PlayResY = 1080x1920` (native), 104 px captions, 7 px outline — sized for mobile legibility (the old stylesheet used 64 px, which rendered tiny).
+* **Unobtrusive Sizing:** `PlayResX/PlayResY = 1080x1920` (native), 72 px captions, 7 px outline, anchored in the lower third (360 px from the bottom) so the footage stays readable.
 * **Pop-In Hook Banner:** A 2–4 word headline sticker pops in for the first 3.6s at the top third of the frame.
 * **Safe Zone Guarding:** Captions sit at $Y \approx 1500\text{px}$ ($78\%$ frame height) to clear TikTok / YouTube Shorts UI buttons.
 
