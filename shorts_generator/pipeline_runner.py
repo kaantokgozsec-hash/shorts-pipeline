@@ -231,6 +231,16 @@ def _execute_pipeline_job(job_id: str):
                 caption_banner_size=style["banner_size"],
             )
 
+            # Fixed screen overlay — composited last so it stays on the glass.
+            overlay_spec = (settings.get("overlay") or {})
+            if overlay_spec.get("enabled") and overlay_spec.get("image"):
+                try:
+                    from .overlay import apply_overlay_in_place
+                    apply_overlay_in_place(out_path, overlay_spec)
+                    data_manager.update_job(job_id, log_line="Fixed screen overlay applied.")
+                except Exception as e:  # noqa: BLE001
+                    print(f"[pipeline] overlay failed: {e}", flush=True)
+
             rendered_shorts.append({
                 "index": idx,
                 "title": clip_title,

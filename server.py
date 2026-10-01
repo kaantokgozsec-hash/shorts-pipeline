@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from shorts_generator import bgm_manager, collage, collage_jobs, data_manager, pipeline_runner, presets, preview
+from shorts_generator import bgm_manager, collage, collage_jobs, data_manager, overlay, pipeline_runner, presets, preview
 
 app = FastAPI(
     title="Autonomous Shorts Studio API",
@@ -86,6 +86,7 @@ class SettingsPayload(BaseModel):
     default_layout_mode: Optional[str] = "auto"
     default_aspect_ratio: Optional[str] = "9:16"
     default_num_clips: Optional[int] = 3
+    overlay: Optional[Dict[str, Any]] = None
 
 
 class CreateJobRequest(BaseModel):
@@ -156,6 +157,36 @@ def get_fonts():
 def get_presets():
     """List the caption style presets (all currently resolve to Classic)."""
     return {"presets": presets.list_presets(), "default": presets.DEFAULT_PRESET}
+
+
+@app.get("/api/overlays")
+def get_overlays():
+    """List the overlay images (JUPITER PNG folder + uploaded overlays)."""
+    return {"overlays": overlay.list_overlays(), "canvas": {"width": 1080, "height": 1920}}
+
+
+@app.post("/api/upload-overlay")
+async def upload_overlay(file: UploadFile = File(...)):
+    """Upload a new overlay image (PNG/WebP with transparency)."""
+    ext = Path(file.filename).suffix.lower()
+    if ext not in overlay.IMAGE_EXTS:
+        raise HTTPException(status_code=400, detail=f"Unsupported image type {ext}. Use PNG/WebP.")
+    try:
+        content = await file.read()
+        saved = overlay.save_overlay(file.filename, content)
+        return {"status": "success", "overlay": saved}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save overlay: {e}")
+
+
+@app.get("/api/overlay-media/{filename}")
+def overlay_media(filename: str):
+    """Serve an overlay image for the Studio preview."""
+    path = overlay.resolve_image(filename)
+    if not path or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Overlay image not found")
+    media = "image/png" if path.lower().endswith(".png") else "image/webp"
+    return FileResponse(path=path, media_type=media, filename=os.path.basename(path))
 
 
 @app.post("/api/preview-caption")

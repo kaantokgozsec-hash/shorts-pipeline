@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.5.2  
+> **Document Version:** 2.6.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -200,6 +200,27 @@ own job store (`data/collage_jobs.json`), own output folder (`output/collage/`).
   faster-whisper and the captions are burned with the same engine as the clipper.
 * **Output**: 9:16, **60 fps** (or 30), H.264 + AAC, `+faststart`.
 
+### 3.10. Fixed Screen Overlay (`overlay.py`, Overlay tab)
+A single image (e.g. a cockroach PNG) composited onto the **finished** frame,
+*after* all cropping/reframing, so it never moves with the video — it reads as if
+it were stuck to the viewer's phone glass. Applied to **every** new clip and
+collage when enabled (a global setting in `data/settings.json`).
+
+* **Placement is normalized** (0–1 of the frame) for the image centre and width,
+  so it lands identically at any output resolution (9:16 / 4:5 / 1:1). The render
+  resolves it against the actual frame size.
+* **Controls**: enable, image picker, and sliders for horizontal, vertical, size,
+  rotation (−180..180) and opacity, plus corner/centre anchor buttons and
+  **click-to-place** on the preview.
+* **WYSIWYG preview**: the Studio preview positions the image with the same
+  normalized maths and `translate(-50%,-50%) rotate()`, matching the FFmpeg
+  geometry under rotation.
+* **Sources**: images are read from `JUPITER_MATERIALS\PNG` (env `OVERLAY_DIR`);
+  uploads are saved to `assets/overlays/`.
+* **Render**: `format=rgba` → scale → `colorchannelmixer` for opacity →
+  `rotate` (transparent canvas) → `overlay` at the computed x/y. Video is
+  re-encoded, audio is stream-copied.
+
 ---
 
 ## 4. YouTube Shorts Music Copyright & 60-Second Policy
@@ -266,6 +287,12 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
 * `GET /api/collage/media/{filename}`: Streams a rendered collage (HTTP 206).
 * `POST /api/collage/open-folder`: Opens `output/collage/` in Explorer.
 
+### 5.6. Fixed Screen Overlay
+* `GET /api/overlays`: Lists overlay images from `JUPITER_MATERIALS\PNG` + `assets/overlays`, plus the 1080x1920 canvas.
+* `POST /api/upload-overlay`: `multipart/form-data` image → saved to `assets/overlays/`.
+* `GET /api/overlay-media/{filename}`: Serves an overlay image for the Studio preview.
+* Overlay settings are stored in `data/settings.json` under `overlay` (`enabled`, `image`, `cx`, `cy`, `width`, `rotation`, `opacity`) and applied to every finished clip and collage.
+
 ---
 
 ## 6. Directory Structure & Key Files
@@ -288,6 +315,7 @@ shorts_pipeline/
 │   ├── collage_jobs.py          # Persistent collage job store + background runner
 │   ├── data_manager.py          # Thread-safe JSON state persistence
 │   ├── highlights.py            # Transcript chunking, LLM viral scoring, boundary snapping, upload kits
+│   ├── overlay.py               # Fixed screen overlay compositor (normalized placement, rotate/opacity)
 │   ├── pipeline_runner.py       # Asynchronous worker thread coordinator
 │   ├── presets.py               # Caption style presets (Classic/Hormozi/Minimal/Documentary)
 │   ├── preview.py               # Server-side 1080x1920 caption/framing preview renderer
@@ -367,6 +395,7 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **2.6.0** — **Fixed screen overlay**: composite an image (e.g. a cockroach PNG) onto the finished frame *after* reframing, so it stays perfectly still on the glass while the video pans/zooms. Normalized placement (resolution-proof), size/rotation/opacity sliders, click-to-place WYSIWYG preview, image picker + upload. Applied to every new clip and collage; new `/api/overlays`, `/api/upload-overlay`, `/api/overlay-media/*` endpoints. Overlay tab added.
 * **2.5.2** — Stale-process guard: `/api/system` reports `code_stale` (backend `.py` files changed after startup) and the dashboard shows a **"Restart needed"** pill, so a UI-only refresh can never masquerade as an applied backend change.
 * **2.5.1** — Collage tool: adjustable **top/bottom split** slider with live preview (default 50/50, e.g. 65/35 to give the meme more room), and **randomized background start** (`randomize`, default bottom) so each collage samples a different slice of the gameplay. Default length source is now the top (meme), giving exact meme-length collages.
 * **2.5.0** — New **Collage tool** (separate sidebar tab, separate job store): stacks two sources into a 9:16 60 fps split-screen, per-side mute, optional captions, automatic black-bar trimming, and a finite-length rule (main side defines the duration, the other side loops). Random-batch sourcing from `JUPITER_MATERIALS` folders with an optional Wishlist pool. New `/api/collage/*` endpoints. Main clipper untouched.

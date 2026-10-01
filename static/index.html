@@ -212,6 +212,22 @@
     .mat-row .name { color: var(--text-dim); }
     .mat-row .count { font-family: 'JetBrains Mono', monospace; color: var(--text); background: var(--surface-3); padding: 2px 8px; border-radius: 6px; font-size: 11.5px; }
 
+    /* ---------- Overlay ---------- */
+    .ov-stage {
+      position: relative; width: 100%; max-width: 300px; margin: 0 auto;
+      aspect-ratio: 9 / 16; border-radius: 16px; overflow: hidden;
+      border: 1px solid var(--border-strong);
+      background: linear-gradient(160deg, #223047, #0f151d);
+      box-shadow: 0 16px 40px rgba(0,0,0,.42); cursor: crosshair;
+    }
+    .ov-stage img { position: absolute; transform-origin: center; pointer-events: none; user-select: none; }
+    .ov-guides {
+      position: absolute; inset: 0; pointer-events: none;
+      background:
+        linear-gradient(to right, transparent 33.2%, rgba(255,255,255,.05) 33.2%, rgba(255,255,255,.05) 33.6%, transparent 33.6%, transparent 66.4%, rgba(255,255,255,.05) 66.4%, rgba(255,255,255,.05) 66.8%, transparent 66.8%),
+        linear-gradient(to bottom, transparent 33.2%, rgba(255,255,255,.05) 33.2%, rgba(255,255,255,.05) 33.6%, transparent 33.6%, transparent 66.4%, rgba(255,255,255,.05) 66.4%, rgba(255,255,255,.05) 66.8%, transparent 66.8%);
+    }
+
     /* ---------- Misc ---------- */
     .banner { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius-sm); font-size: 12.5px; line-height: 1.5; }
     .banner-info { background: var(--accent-soft); border: 1px solid rgba(79,124,255,.25); color: #bcd0ff; }
@@ -258,6 +274,7 @@
     <nav class="nav">
       <button class="nav-item active" data-view="create" onclick="switchView('create')"><span class="ico">◧</span><span>Create</span></button>
       <button class="nav-item" data-view="collage" onclick="switchView('collage')"><span class="ico">▥</span><span>Collage</span></button>
+      <button class="nav-item" data-view="overlay" onclick="switchView('overlay')"><span class="ico">◉</span><span>Overlay</span></button>
       <button class="nav-item" data-view="library" onclick="switchView('library')"><span class="ico">▤</span><span>Library</span></button>
       <button class="nav-item" data-view="settings" onclick="switchView('settings')"><span class="ico">⚙</span><span>Settings</span></button>
       <button class="nav-item" data-view="guide" onclick="switchView('guide')"><span class="ico">◈</span><span>Guide</span></button>
@@ -602,6 +619,76 @@
       </div>
     </section>
 
+    <!-- ============ OVERLAY ============ -->
+    <section class="view" id="view-overlay">
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="num">1</span> Overlay image</div>
+              <label class="toggle"><input type="checkbox" id="ovEnabled" onchange="onOverlayChange()"> Enabled</label>
+            </div>
+            <div class="card-body">
+              <label class="label">Image (PNG with transparency)</label>
+              <div class="row" style="align-items:flex-start;">
+                <select id="ovImage" class="select" style="flex:1;" onchange="onOverlayChange()"></select>
+                <label class="btn btn-sm" style="cursor:pointer;">Upload
+                  <input type="file" id="ovFile" accept=".png,.webp,.gif,.apng" style="display:none" onchange="uploadOverlay(this)">
+                </label>
+              </div>
+              <div class="hint">Read from <code>JUPITER_MATERIALS\PNG</code>; uploads are saved to <code>assets/overlays</code>.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="num">2</span> Position, size &amp; rotation</div></div>
+            <div class="card-body">
+              <label class="label">Horizontal <span id="ovXVal" class="kbd">50%</span></label>
+              <input type="range" id="ovX" min="0" max="1" step="0.005" value="0.5" oninput="onOverlayChange()">
+              <label class="label" style="margin-top:12px;">Vertical <span id="ovYVal" class="kbd">50%</span></label>
+              <input type="range" id="ovY" min="0" max="1" step="0.005" value="0.5" oninput="onOverlayChange()">
+              <label class="label" style="margin-top:12px;">Size <span id="ovSizeVal" class="kbd">30%</span></label>
+              <input type="range" id="ovSize" min="0.05" max="1" step="0.01" value="0.30" oninput="onOverlayChange()">
+              <label class="label" style="margin-top:12px;">Rotation <span id="ovRotVal" class="kbd">0°</span></label>
+              <input type="range" id="ovRot" min="-180" max="180" step="1" value="0" oninput="onOverlayChange()">
+              <label class="label" style="margin-top:12px;">Opacity <span id="ovOpVal" class="kbd">100%</span></label>
+              <input type="range" id="ovOp" min="0" max="1" step="0.02" value="1" oninput="onOverlayChange()">
+              <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-sm" onclick="ovAnchor(0.15,0.15)">Top-left</button>
+                <button class="btn btn-sm" onclick="ovAnchor(0.5,0.5)">Center</button>
+                <button class="btn btn-sm" onclick="ovAnchor(0.85,0.15)">Top-right</button>
+                <button class="btn btn-sm" onclick="ovAnchor(0.15,0.85)">Bottom-left</button>
+                <button class="btn btn-sm" onclick="ovAnchor(0.85,0.85)">Bottom-right</button>
+              </div>
+            </div>
+          </div>
+
+          <button class="btn btn-primary" id="ovSaveBtn" style="width:100%;padding:13px;font-size:14px;margin-top:20px;" onclick="saveOverlaySettings()">Save overlay</button>
+        </div>
+
+        <div class="studio">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">Preview</div>
+              <span class="badge badge-banner" id="ovStatusBadge">off</span>
+            </div>
+            <div class="card-body">
+              <div class="ov-stage" id="ovStage" onclick="ovPlace(event)">
+                <div class="ov-guides"></div>
+                <img id="ovImg" alt="overlay">
+              </div>
+              <div class="hint" style="text-align:center;margin-top:12px;">Click the preview to place the image. It stays fixed on the glass while the video pans or zooms underneath it.</div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-body">
+              <div class="banner banner-info">Saved globally and applied to <strong>every</strong> new clip and collage you generate.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ============ LIBRARY ============ -->
     <section class="view" id="view-library">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
@@ -688,6 +775,7 @@
     const PAGE_META = {
       create: ['Create', 'Turn a long video into vertically framed shorts'],
       collage: ['Collage', 'Split-screen brainrot clips — gameplay + memes'],
+      overlay: ['Overlay', 'A fixed image stuck to the glass over every output'],
       library: ['Library', 'All rendered shorts and their posting kits'],
       settings: ['Settings', 'Models, keys and hardware'],
       guide: ['Guide', 'How framing, captions and output work'],
@@ -706,6 +794,7 @@
       onStyleChange(true);
       loadCollageMaterials();
       loadCollageJobs();
+      loadOverlays();
       setInterval(fetchSystemStatus, 10000);
     });
 
@@ -867,6 +956,21 @@
         if (s.default_layout_mode) document.getElementById('layoutModeInput').value = s.default_layout_mode;
         document.getElementById('currentEngineLabel').innerText = (s.deepseek_model || 'deepseek-4.1-flash');
         toggleProviderFields();
+
+        // Fixed screen overlay
+        const ov = s.overlay || {};
+        const g = id => document.getElementById(id);
+        if (g('ovEnabled')) {
+          g('ovEnabled').checked = !!ov.enabled;
+          if (ov.cx !== undefined) g('ovX').value = ov.cx;
+          if (ov.cy !== undefined) g('ovY').value = ov.cy;
+          if (ov.width !== undefined) g('ovSize').value = ov.width;
+          if (ov.rotation !== undefined) g('ovRot').value = ov.rotation;
+          if (ov.opacity !== undefined) g('ovOp').value = ov.opacity;
+          OV_SAVED_IMAGE = ov.image || '';
+          if (OV_SAVED_IMAGE) g('ovImage').value = OV_SAVED_IMAGE;
+          onOverlayChange();
+        }
       } catch (e) { console.error('loadSettings', e); }
     }
     function toggleProviderFields() {
@@ -1301,6 +1405,120 @@
     async function openCollageFolder() {
       try { await fetch('/api/collage/open-folder', { method: 'POST' }); showToast('Opened collage output folder', 'ok'); }
       catch (e) { showToast('Could not open folder', 'bad'); }
+    }
+
+    /* ---------- Fixed screen overlay ---------- */
+    let OV_OVERLAYS = [];
+    let OV_SAVED_IMAGE = '';
+
+    async function loadOverlays() {
+      try {
+        const res = await fetch('/api/overlays');
+        const d = await res.json();
+        OV_OVERLAYS = d.overlays || [];
+      } catch (e) { OV_OVERLAYS = []; }
+      const sel = document.getElementById('ovImage');
+      if (sel) {
+        const cur = sel.value;
+        sel.innerHTML = '';
+        if (!OV_OVERLAYS.length) {
+          const o = document.createElement('option'); o.value = ''; o.innerText = '(no images found)'; sel.appendChild(o);
+        }
+        OV_OVERLAYS.forEach(v => {
+          const o = document.createElement('option');
+          o.value = v.name; o.innerText = `${v.name} · ${v.width}x${v.height}`;
+          sel.appendChild(o);
+        });
+        if (cur && OV_OVERLAYS.some(v => v.name === cur)) sel.value = cur;
+        else if (OV_SAVED_IMAGE && OV_OVERLAYS.some(v => v.name === OV_SAVED_IMAGE)) sel.value = OV_SAVED_IMAGE;
+        else if (OV_OVERLAYS.length) sel.value = OV_OVERLAYS[0].name;
+      }
+      onOverlayChange();
+    }
+
+    function overlayPayload() {
+      const g = id => document.getElementById(id);
+      return {
+        enabled: g('ovEnabled').checked,
+        image: g('ovImage').value,
+        cx: parseFloat(g('ovX').value),
+        cy: parseFloat(g('ovY').value),
+        width: parseFloat(g('ovSize').value),
+        rotation: parseFloat(g('ovRot').value),
+        opacity: parseFloat(g('ovOp').value),
+      };
+    }
+
+    function onOverlayChange() {
+      const g = id => document.getElementById(id);
+      const p = overlayPayload();
+      g('ovXVal').innerText = Math.round(p.cx * 100) + '%';
+      g('ovYVal').innerText = Math.round(p.cy * 100) + '%';
+      g('ovSizeVal').innerText = Math.round(p.width * 100) + '%';
+      g('ovRotVal').innerText = Math.round(p.rotation) + '\u00b0';
+      g('ovOpVal').innerText = Math.round(p.opacity * 100) + '%';
+      g('ovStatusBadge').innerText = p.enabled ? 'on' : 'off';
+
+      const img = g('ovImg');
+      const meta = OV_OVERLAYS.find(v => v.name === p.image);
+      if (p.enabled && meta) {
+        img.src = '/api/overlay-media/' + encodeURIComponent(meta.name);
+        img.style.display = 'block';
+        img.style.left = (p.cx * 100) + '%';
+        img.style.top = (p.cy * 100) + '%';
+        img.style.width = (p.width * 100) + '%';
+        img.style.opacity = p.opacity;
+        img.style.transform = `translate(-50%,-50%) rotate(${p.rotation}deg)`;
+      } else {
+        img.style.display = 'none';
+      }
+    }
+
+    function ovPlace(e) {
+      const stage = document.getElementById('ovStage');
+      const r = stage.getBoundingClientRect();
+      const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+      document.getElementById('ovX').value = x.toFixed(3);
+      document.getElementById('ovY').value = y.toFixed(3);
+      onOverlayChange();
+    }
+
+    function ovAnchor(x, y) {
+      document.getElementById('ovX').value = x;
+      document.getElementById('ovY').value = y;
+      onOverlayChange();
+    }
+
+    async function uploadOverlay(input) {
+      if (!input.files || !input.files.length) return;
+      const fd = new FormData(); fd.append('file', input.files[0]);
+      const btn = document.getElementById('ovSaveBtn');
+      try {
+        showToast('Uploading overlay…');
+        const res = await fetch('/api/upload-overlay', { method: 'POST', body: fd });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || 'Upload failed'); }
+        const d = await res.json();
+        await loadOverlays();
+        document.getElementById('ovImage').value = d.overlay.name;
+        onOverlayChange();
+        showToast('Overlay added — remember to Save', 'ok');
+      } catch (e) { showToast('Upload failed: ' + e.message, 'bad'); }
+      finally { input.value = ''; }
+    }
+
+    async function saveOverlaySettings() {
+      const btn = document.getElementById('ovSaveBtn');
+      btn.disabled = true; btn.innerText = 'Saving…';
+      try {
+        const res = await fetch('/api/settings', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ overlay: overlayPayload() }),
+        });
+        if (res.ok) { showToast('Overlay saved — applies to all new outputs', 'ok'); loadSettings(); }
+        else { showToast('Could not save overlay', 'bad'); }
+      } catch (e) { showToast('Failed to save overlay', 'bad'); }
+      finally { btn.disabled = false; btn.innerText = 'Save overlay'; }
     }
 
     /* ---------- Misc ---------- */

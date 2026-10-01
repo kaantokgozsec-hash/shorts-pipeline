@@ -183,6 +183,19 @@ def _run_job(job_id: str) -> None:
             )
 
             pr = collage.probe_media(out_path)
+
+            # Fixed screen overlay — applied after the collage is composited.
+            try:
+                from . import data_manager as _dm
+                from . import overlay as _ov
+                ov = (_dm.load_settings().get("overlay") or {})
+                if ov.get("enabled") and ov.get("image"):
+                    _ov.apply_overlay_in_place(out_path, ov)
+                    update_job(job_id, log_line=f"Overlay applied to #{i}.")
+                    pr = collage.probe_media(out_path)
+            except Exception as e:  # noqa: BLE001
+                print(f"[collage] overlay failed: {e}", flush=True)
+
             results.append({
                 "index": i,
                 "filename": out_name,
