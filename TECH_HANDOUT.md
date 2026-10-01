@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.5.1  
+> **Document Version:** 2.5.2  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -359,9 +359,15 @@ shorts_pipeline/
 * **Cause:** The reframe output is upscaled to the 1080-wide floor from a low-resolution source crop.
 * **Fix:** Ensure the job downloads at 1080p (default since 2.3.0) and clear any cached 720p `output\source_*.mp4` so it re-downloads. Higher-resolution sources upscale less.
 
+### 8.6. "The UI has my change but the output is the same"
+* **Cause:** The FastAPI process imported the Python modules **once at startup**. `static/index.html` is re-read from disk on every page load, so the dashboard looks updated while the backend still runs the old code. This is exactly why a job could accept new fields and silently ignore them.
+* **Detection:** `GET /api/system` now returns `code_stale: true` when the `.py` files changed after the server started, and the dashboard shows an amber **"Restart needed — updates pending"** pill in the top bar (it re-checks every 10s).
+* **Fix:** Restart the dashboard (`Launch_Shorts_Studio.bat`). Applying backend changes always requires a restart; the UI alone does not.
+
 ---
 
 ## 9. Version History
+* **2.5.2** — Stale-process guard: `/api/system` reports `code_stale` (backend `.py` files changed after startup) and the dashboard shows a **"Restart needed"** pill, so a UI-only refresh can never masquerade as an applied backend change.
 * **2.5.1** — Collage tool: adjustable **top/bottom split** slider with live preview (default 50/50, e.g. 65/35 to give the meme more room), and **randomized background start** (`randomize`, default bottom) so each collage samples a different slice of the gameplay. Default length source is now the top (meme), giving exact meme-length collages.
 * **2.5.0** — New **Collage tool** (separate sidebar tab, separate job store): stacks two sources into a 9:16 60 fps split-screen, per-side mute, optional captions, automatic black-bar trimming, and a finite-length rule (main side defines the duration, the other side loops). Random-batch sourcing from `JUPITER_MATERIALS` folders with an optional Wishlist pool. New `/api/collage/*` endpoints. Main clipper untouched.
 * **2.4.1** — Caption style presets (Classic / Hormozi / Minimal / Documentary) wired through `/api/presets`, the job pipeline and the Studio UI; all presets currently resolve to the proven Classic style (`presets.py`) ready to be differentiated. Library now hides clips whose files were deleted (no more 404s).

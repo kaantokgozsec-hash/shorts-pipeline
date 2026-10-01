@@ -96,6 +96,10 @@
       background: var(--success-soft); border: 1px solid rgba(34,197,94,.25);
       padding: 6px 12px; border-radius: 999px;
     }
+    .status-pill.warn {
+      color: #f6cf8c; background: rgba(245,158,11,.12);
+      border-color: rgba(245,158,11,.35);
+    }
     .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
     .view { display: none; padding: 26px 28px 60px; }
     .view.active { display: block; }
@@ -272,6 +276,7 @@
         <div class="page-sub" id="pageSub">Turn a long video into vertically framed shorts</div>
       </div>
       <div class="topbar-actions">
+        <div class="status-pill warn" id="stalePill" style="display:none;" title="The backend code changed after this server started. Restart the dashboard (Launch_Shorts_Studio.bat) to apply it.">⟳ Restart needed — updates pending</div>
         <div class="status-pill"><span class="dot"></span><span id="gpuText">Checking GPU…</span></div>
         <button class="btn btn-ghost btn-sm" onclick="openOutputFolder()">Open output</button>
       </div>
@@ -701,6 +706,7 @@
       onStyleChange(true);
       loadCollageMaterials();
       loadCollageJobs();
+      setInterval(fetchSystemStatus, 10000);
     });
 
     /* ---------- Views ---------- */
@@ -719,6 +725,8 @@
         const res = await fetch('/api/system');
         const d = await res.json();
         document.getElementById('gpuText').innerText = d.gpu_name ? `${d.gpu_name}` : 'CPU mode';
+        const pill = document.getElementById('stalePill');
+        if (pill) pill.style.display = d.code_stale ? 'flex' : 'none';
       } catch (e) {
         document.getElementById('gpuText').innerText = 'Local engine';
       }

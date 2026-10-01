@@ -9,9 +9,11 @@ Hosts:
 """
 
 import os
+import hashlib
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -46,6 +48,29 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 OUTPUT_DIR = BASE_DIR / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _code_fingerprint() -> str:
+    """Hash of the backend source files, to detect a stale running process.
+
+    The HTML is read from disk on every request, but Python modules are only
+    imported once at startup. If the .py files change while the server is
+    running, the UI would look updated while the backend behaves like the old
+    code. We compare this at request time against the value captured at startup.
+    """
+    h = hashlib.sha1()
+    files = [BASE_DIR / "server.py"] + sorted((BASE_DIR / "shorts_generator").rglob("*.py"))
+    for p in files:
+        try:
+            st = p.stat()
+            h.update(f"{p.name}:{int(st.st_mtime)}:{st.st_size}".encode())
+        except OSError:
+            continue
+    return h.hexdigest()[:12]
+
+
+START_CODE_FP = _code_fingerprint()
+STARTED_AT = time.strftime("%Y-%m-%d %H:%M:%S")
 
 
 class SettingsPayload(BaseModel):
@@ -176,6 +201,8 @@ def get_system_status():
         "cuda_available": has_cuda,
         "ffmpeg_path": shutil.which("ffmpeg") or "Found",
         "output_directory": str(OUTPUT_DIR),
+        "started_at": STARTED_AT,
+        "code_stale": _code_fingerprint() != START_CODE_FP,
     }
 
 
