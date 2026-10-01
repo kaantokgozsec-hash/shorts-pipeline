@@ -26,7 +26,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from shorts_generator import bgm_manager, data_manager, pipeline_runner, preview
+from shorts_generator import bgm_manager, data_manager, pipeline_runner, presets, preview
 
 app = FastAPI(
     title="Autonomous Shorts Studio API",
@@ -71,6 +71,7 @@ class CreateJobRequest(BaseModel):
     bgm_type: Optional[str] = "snowfall_ambient"
     voice_name: Optional[str] = "en-US-AndrewMultilingualNeural"
     layout_mode: Optional[str] = "auto"
+    caption_preset: Optional[str] = "classic"
     caption_size: Optional[int] = 72
     caption_color: Optional[str] = "#FFFFFF"
     highlight_color: Optional[str] = "#FFE600"
@@ -105,6 +106,12 @@ class PreviewRequest(BaseModel):
 def get_fonts():
     """List the caption fonts available in fonts/."""
     return {"fonts": preview.list_fonts()}
+
+
+@app.get("/api/presets")
+def get_presets():
+    """List the caption style presets (all currently resolve to Classic)."""
+    return {"presets": presets.list_presets(), "default": presets.DEFAULT_PRESET}
 
 
 @app.post("/api/preview-caption")
@@ -244,7 +251,20 @@ def test_llm_connection(payload: SettingsPayload):
 
 @app.get("/api/jobs")
 def list_jobs():
-    return data_manager.load_jobs()
+    return _decorate_jobs(data_manager.load_jobs())
+
+
+def _decorate_jobs(jobs):
+    """Tag each short with whether its file still exists on disk.
+
+    Old jobs can point at clips that were deleted; the UI hides those instead
+    of requesting a missing file and spamming 404s.
+    """
+    for job in jobs:
+        for short in job.get("shorts") or []:
+            name = short.get("filename")
+            short["exists"] = bool(name) and (OUTPUT_DIR / os.path.basename(name)).is_file()
+    return jobs
 
 
 @app.get("/api/jobs/{job_id}")
@@ -252,7 +272,7 @@ def read_job(job_id: str):
     job = data_manager.get_job(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    return job
+    return _decorate_jobs([job])[0]
 
 
 @app.post("/api/jobs")
@@ -268,6 +288,7 @@ def enqueue_job(req: CreateJobRequest):
         bgm_type=req.bgm_type or "snowfall_ambient",
         voice_name=req.voice_name or "en-US-AndrewMultilingualNeural",
         layout_mode=req.layout_mode or "auto",
+        caption_preset=req.caption_preset or "classic",
         caption_size=req.caption_size or 72,
         caption_color=req.caption_color or "#FFFFFF",
         highlight_color=req.highlight_color or "#FFE600",

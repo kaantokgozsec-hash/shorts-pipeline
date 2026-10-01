@@ -17,7 +17,7 @@ import threading
 import traceback
 from typing import Dict, List, Optional
 
-from . import data_manager
+from . import data_manager, presets
 from .highlights import build_upload_kit, get_highlights
 from .local.clipper import crop_highlights_local
 from .local.downloader import download_youtube_local
@@ -79,13 +79,12 @@ def _execute_pipeline_job(job_id: str):
     url = job["url"]
     num_clips = job.get("num_clips", 3)
     aspect_ratio = job.get("aspect_ratio", "9:16")
-    font_name = job.get("font_name", "The Bold Font")
     bgm_type = job.get("bgm_type", "snowfall_ambient")
     voice_name = job.get("voice_name", "en-US-AndrewMultilingualNeural")
     layout_mode = job.get("layout_mode", "auto")
-    caption_size = int(job.get("caption_size", 72) or 72)
-    caption_color = job.get("caption_color", "#FFFFFF")
-    highlight_color = job.get("highlight_color", "#FFE600")
+    # Caption preset supplies the base style; explicit job fields override it.
+    style = presets.resolve_style(job)
+    font_name = style["font_name"]
 
     data_manager.update_job(
         job_id,
@@ -224,9 +223,12 @@ def _execute_pipeline_job(job_id: str):
                 font_name=font_name,
                 voice_name=voice_name,
                 layout_mode=layout_mode,
-                caption_size=caption_size,
-                caption_color=caption_color,
-                highlight_color=highlight_color,
+                caption_size=style["font_size"],
+                caption_color=style["caption_color"],
+                highlight_color=style["highlight_color"],
+                caption_max_words=style["max_words"],
+                caption_margin_v=style["margin_v"],
+                caption_banner_size=style["banner_size"],
             )
 
             rendered_shorts.append({

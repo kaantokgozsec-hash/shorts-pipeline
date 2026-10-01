@@ -133,6 +133,8 @@ def generate_kinetic_ass_subtitles(
     outline_color: str = "&H00000000",     # Deep Black Outline
     alignment: int = 2,                    # Bottom Center
     margin_v: int = DEFAULT_MARGIN_V,
+    banner_size: int = DEFAULT_BANNER_SIZE,
+    max_words: int = MAX_WORDS_PER_BLOCK,
 ) -> str:
     """Generate an Advanced SubStation Alpha script with word-level pop animation."""
     primary_ass = _to_ass_color(primary_color, "#FFFFFF")
@@ -153,7 +155,7 @@ PlayResY: {PLAY_RES_Y}
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,{font_name},{font_size},{primary_ass},&H000000FF,{outline_color},&H80000000,-1,0,0,0,100,100,1,0,1,7,3,{alignment},40,40,{margin_v},1
-Style: HeadlineBanner,{font_name},{DEFAULT_BANNER_SIZE},{highlight_ass},&H000000FF,&H00000000,&HA0000000,-1,0,0,0,100,100,1,0,3,9,0,8,50,50,190,1
+Style: HeadlineBanner,{font_name},{banner_size},{highlight_ass},&H000000FF,&H00000000,&HA0000000,-1,0,0,0,100,100,1,0,3,9,0,8,50,50,190,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -185,7 +187,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if not clean_words:
             continue
 
-        for block in _chunk_words(clean_words):
+        for block in _chunk_words(clean_words, max_words=max_words):
             line_plain = _wrap_two_lines(block)
             for idx, active in enumerate(block):
                 w_start = active["start"]
@@ -225,6 +227,9 @@ def apply_ass_subtitles(
     font_size: int = DEFAULT_FONT_SIZE,
     primary_color: str = "#FFFFFF",
     highlight_color: str = "#FFE600",
+    margin_v: int = DEFAULT_MARGIN_V,
+    banner_size: int = DEFAULT_BANNER_SIZE,
+    max_words: int = MAX_WORDS_PER_BLOCK,
 ) -> str:
     """Burn kinetic ASS subtitles directly using FFmpeg with fontsdir."""
     ass_path = video_path + ".kinetic.ass"
@@ -235,6 +240,7 @@ def apply_ass_subtitles(
         generate_kinetic_ass_subtitles(
             segments, ass_path, headline_banner=headline_banner, font_name=font_name,
             font_size=font_size, primary_color=primary_color, highlight_color=highlight_color,
+            margin_v=margin_v, banner_size=banner_size, max_words=max_words,
         )
         escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
         cmd = [
@@ -263,10 +269,14 @@ def apply_kinetic_captions(
     font_size: int = DEFAULT_FONT_SIZE,
     primary_color: str = "#FFFFFF",
     highlight_color: str = "#FFE600",
+    margin_v: int = DEFAULT_MARGIN_V,
+    banner_size: int = DEFAULT_BANNER_SIZE,
+    max_words: int = MAX_WORDS_PER_BLOCK,
 ) -> str:
     """Master entry point: ultra-fast, perfectly-synced kinetic ASS subtitle engine."""
     return apply_ass_subtitles(
         video_path, segments or [], out_path,
         headline_banner=headline_banner, font_name=font_name,
         font_size=font_size, primary_color=primary_color, highlight_color=highlight_color,
+        margin_v=margin_v, banner_size=banner_size, max_words=max_words,
     )

@@ -330,7 +330,10 @@
           <div class="card">
             <div class="card-head"><div class="card-title"><span class="num">4</span> Captions &amp; audio</div></div>
             <div class="card-body">
-              <div class="option-grid">
+              <label class="label">Caption preset</label>
+              <select id="presetInput" class="select" onchange="applyPreset(this.value)"></select>
+              <div class="hint" id="presetHint">All presets currently use the proven Classic style.</div>
+              <div class="option-grid" style="margin-top:16px;">
                 <div>
                   <label class="label">Caption font</label>
                   <select id="fontInput" class="select" onchange="onStyleChange()"></select>
@@ -581,6 +584,43 @@
         });
       }
       onStyleChange(true);
+      loadPresets();
+    }
+
+    /* ---------- Caption presets ---------- */
+    const PRESET_CACHE = {};
+    async function loadPresets() {
+      const sel = document.getElementById('presetInput');
+      if (!sel) return;
+      try {
+        const res = await fetch('/api/presets');
+        const d = await res.json();
+        sel.innerHTML = '';
+        (d.presets || []).forEach(p => {
+          PRESET_CACHE[p.key] = p;
+          const o = document.createElement('option');
+          o.value = p.key; o.innerText = p.label;
+          sel.appendChild(o);
+        });
+        sel.value = d.default || 'classic';
+        applyPreset(sel.value);
+      } catch (e) { /* presets are optional */ }
+    }
+    function applyPreset(key) {
+      const p = PRESET_CACHE[key];
+      if (!p) return;
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
+      setVal('fontInput', p.font_name);
+      if (p.font_size) {
+        setVal('captionSizeInput', p.font_size);
+        const l = document.getElementById('capSizeValue');
+        if (l) l.innerText = p.font_size + 'px';
+      }
+      setVal('captionColorInput', p.caption_color);
+      setVal('highlightColorInput', p.highlight_color);
+      const hint = document.getElementById('presetHint');
+      if (hint && p.description) hint.innerText = p.description;
+      onStyleChange(true);
     }
 
     /* ---------- Live preview ---------- */
@@ -759,6 +799,7 @@
         bgm_type: document.getElementById('bgmInput').value,
         voice_name: document.getElementById('voiceInput').value,
         layout_mode: document.getElementById('layoutModeInput').value,
+        caption_preset: document.getElementById('presetInput').value,
         caption_size: parseInt(document.getElementById('captionSizeInput').value, 10),
         caption_color: document.getElementById('captionColorInput').value,
         highlight_color: document.getElementById('highlightColorInput').value,
@@ -833,7 +874,9 @@
       const empty = document.getElementById('emptyGallery');
       const count = document.getElementById('libraryCount');
       let all = [];
-      jobs.forEach(job => (job.shorts || []).forEach(s => all.push({ ...s, job_id: job.id })));
+      jobs.forEach(job => (job.shorts || []).forEach(s => {
+        if (s.exists !== false) all.push({ ...s, job_id: job.id });
+      }));
       if (!all.length) {
         grid.innerHTML = ''; empty.style.display = 'block'; count.innerText = '0 clips';
         return;

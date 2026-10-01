@@ -162,7 +162,7 @@ To convert 16:9 widescreen into 9:16 vertical shorts without letterboxing, the e
 
 ### 3.8. Studio Web UI & Live Preview (`static/index.html`, `shorts_generator/preview.py`)
 The dashboard is a single-page studio with four views (Create, Library, Settings, Guide):
-* **Create** exposes the full output recipe: clip count, aspect ratio, framing mode, camera stability, beat-synced punch-ins, caption font, caption base/highlight colour, caption size, hook narrator and background music.
+* **Create** exposes the full output recipe: clip count, aspect ratio, framing mode, camera stability, beat-synced punch-ins, caption preset, caption font, caption base/highlight colour, caption size, hook narrator and background music.
 * **Studio preview** renders a real 1080x1920 still server-side (`POST /api/preview-caption`) using the same caption engine that burns the final clip, plus a schematic of the selected framing mode and the Shorts safe zones. Every style control updates it live, so the operator sees the output before spending GPU time.
 * The chosen framing mode and caption style are persisted on the job and applied during the render, so the preview matches the export.
 * **Library** shows every rendered short with its ready-to-post title, description and hashtags, and a player/download button.
@@ -224,6 +224,7 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
 
 ### 5.4. Studio Preview
 * `GET /api/fonts`: Returns the caption fonts discovered in `fonts/`.
+* `GET /api/presets`: Returns the caption style presets (Classic, Hormozi, Minimal, Documentary) and the default key. All presets currently resolve to the proven Classic styling (`shorts_generator/presets.py` is the single source of truth to differentiate them later).
 * `POST /api/preview-caption`: Body `{font_name, font_size, primary_color, highlight_color, headline_banner, caption_text, active_word, layout_mode}` → returns a real **1080x1920 PNG** of the caption style and framing schematic. Used by the Studio preview pane; no video decode, safe to call on every slider change.
 
 ---
@@ -318,6 +319,7 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **2.4.1** — Caption style presets (Classic / Hormozi / Minimal / Documentary) wired through `/api/presets`, the job pipeline and the Studio UI; all presets currently resolve to the proven Classic style (`presets.py`) ready to be differentiated. Library now hides clips whose files were deleted (no more 404s).
 * **2.4.0** — Local content-aware scene classifier (TRACK / GENERAL / WIDE) so graphics, animation, screen-share and action footage keep the whole frame instead of being cropped to a stray face; corner-face guard. New corporate Studio UI with a live server-rendered 1080x1920 preview, full caption/framing customisation persisted to the job, and new `/api/fonts` + `/api/preview-caption` endpoints. Caption colour/size now configurable end-to-end.
 * **2.3.0** — Scene-aware virtual-camera reframe engine (`reframe.py`): shot detection, sticky speaker tracking, TRACK/GENERAL layouts, beat-synced punch-ins, native `sendcmd` render. Semantic karaoke captions. Sentence-boundary highlight snapping and heuristic re-ranking. Automatic upload kits (title/description/hashtags). Social loudness normalisation (−14 LUFS). 1080p ingestion. Word-level transcript JSON cache. Fixed `shutil` crash in `clipper.py`.
 * **2.2.0** — Technical architecture handout; EMA-based MediaPipe centroid cropper.

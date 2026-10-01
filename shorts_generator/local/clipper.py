@@ -78,6 +78,9 @@ def crop_clip_local(
     caption_size: int = 72,
     caption_color: str = "#FFFFFF",
     highlight_color: str = "#FFE600",
+    caption_max_words: int = 4,
+    caption_margin_v: int = 360,
+    caption_banner_size: int = 54,
 ) -> str:
     """Cut, MediaPipe reframe, burn kinetic subtitles, mix subtle BGM, and prepend hyped hook intro card."""
     cut_path = out_path + ".cut.mp4"
@@ -115,6 +118,9 @@ def crop_clip_local(
             font_size=caption_size,
             primary_color=caption_color,
             highlight_color=highlight_color,
+            margin_v=caption_margin_v,
+            banner_size=caption_banner_size,
+            max_words=caption_max_words,
         )
 
         # Step 4: Layer Subtle Background Music (-24dB, lo-fi / snowfall ambient)
