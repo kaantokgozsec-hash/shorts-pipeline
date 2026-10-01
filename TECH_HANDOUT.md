@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.5.0  
+> **Document Version:** 2.5.1  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -181,15 +181,21 @@ own job store (`data/collage_jobs.json`), own output folder (`output/collage/`).
   (choose a top folder, a bottom folder and a count; the runner samples that many
   pairs). The optional **Include Wishlist Videos** toggle folds that folder into the
   top pool — when it is empty, nothing changes.
-* **Layout**: each source is cover-cropped to fill its half of a 1080x1920 frame
-  and the two halves are stacked. Before cropping, `cropdetect` trims any baked-in
-  black bars (Messenger/WhatsApp clips carry these), so sources actually fill.
+* **Layout**: each source is cover-cropped to fill its band of a 1080x1920 frame
+  and the two bands are stacked. A **Top / bottom split** slider (0.2–0.8, default
+  0.5) decides how much room each side gets, with a live preview so a meme is never
+  squashed; the gameplay is typically pushed smaller (e.g. 65/35). Before cropping,
+  `cropdetect` trims any baked-in black bars so sources actually fill.
 * **Audio**: each side has an independent **mute** toggle. Unmuted tracks are mixed;
   if both are muted the collage is silent. Muting one side isolates the other's audio.
-* **Length rule**: one side is the *main* (`auto` = longest, or forced top/bottom).
-  The collage length equals the main duration (capped by `COLLAGE_MAX_SECONDS`,
-  default 180). The **other side loops** (video *and* audio) until the main ends —
-  a 3-second meme or a short gameplay clip never freezes and never runs forever.
+* **Length rule**: one side sets the length — by default the **top (meme)**, so each
+  collage is exactly the meme's length; options are top / bottom / longest.
+  The collage length equals that duration (capped by `COLLAGE_MAX_SECONDS`, default
+  180). The **other side loops** (video *and* audio) until the chosen side ends —
+  a short clip never freezes and never runs forever.
+* **Randomized background (`randomize`)**: the long side (default: bottom/gameplay) is
+  given a **random start offset** for every collage, so a batch no longer all open on
+  the same first seconds. Set to none / top / bottom / both.
 * **Captions**: optional. When on, the final mixed audio is transcribed with
   faster-whisper and the captions are burned with the same engine as the clipper.
 * **Output**: 9:16, **60 fps** (or 30), H.264 + AAC, `+faststart`.
@@ -255,7 +261,7 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
 
 ### 5.5. Collage Tool (separate from the clipper)
 * `GET /api/collage/materials`: Scans `COLLAGE_ROOT` (default `JUPITER_MATERIALS`) and returns each folder with its videos (name, path, duration, size, fps, has_audio).
-* `POST /api/collage/jobs`: Body `{mode, top_path, bottom_path, top_folder, bottom_folder, count, top_muted, bottom_muted, main_slot, captions, fps, include_wishlist}` → enqueues a collage job and renders in the background.
+* `POST /api/collage/jobs`: Body `{mode, top_path, bottom_path, top_folder, bottom_folder, count, top_muted, bottom_muted, main_slot, captions, fps, split, randomize, include_wishlist}` → enqueues a collage job and renders in the background.
 * `GET /api/collage/jobs` · `GET /api/collage/jobs/{id}` · `DELETE /api/collage/jobs/{id}`: Job list / detail / delete.
 * `GET /api/collage/media/{filename}`: Streams a rendered collage (HTTP 206).
 * `POST /api/collage/open-folder`: Opens `output/collage/` in Explorer.
@@ -356,6 +362,7 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **2.5.1** — Collage tool: adjustable **top/bottom split** slider with live preview (default 50/50, e.g. 65/35 to give the meme more room), and **randomized background start** (`randomize`, default bottom) so each collage samples a different slice of the gameplay. Default length source is now the top (meme), giving exact meme-length collages.
 * **2.5.0** — New **Collage tool** (separate sidebar tab, separate job store): stacks two sources into a 9:16 60 fps split-screen, per-side mute, optional captions, automatic black-bar trimming, and a finite-length rule (main side defines the duration, the other side loops). Random-batch sourcing from `JUPITER_MATERIALS` folders with an optional Wishlist pool. New `/api/collage/*` endpoints. Main clipper untouched.
 * **2.4.1** — Caption style presets (Classic / Hormozi / Minimal / Documentary) wired through `/api/presets`, the job pipeline and the Studio UI; all presets currently resolve to the proven Classic style (`presets.py`) ready to be differentiated. Library now hides clips whose files were deleted (no more 404s).
 * **2.4.0** — Local content-aware scene classifier (TRACK / GENERAL / WIDE) so graphics, animation, screen-share and action footage keep the whole frame instead of being cropped to a stray face; corner-face guard. New corporate Studio UI with a live server-rendered 1080x1920 preview, full caption/framing customisation persisted to the job, and new `/api/fonts` + `/api/preview-caption` endpoints. Caption colour/size now configurable end-to-end.

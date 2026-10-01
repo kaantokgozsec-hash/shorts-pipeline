@@ -112,9 +112,11 @@ class CollageJobRequest(BaseModel):
     count: int = 5
     top_muted: bool = False
     bottom_muted: bool = False
-    main_slot: str = "auto"                # auto | top | bottom
+    main_slot: str = "top"                 # top | bottom | auto
     captions: bool = False
     fps: int = 60
+    split: float = 0.5                     # top share of the frame (0.2–0.8)
+    randomize: str = "bottom"              # none | top | bottom | both
     include_wishlist: bool = False
     seed: Optional[int] = None
 

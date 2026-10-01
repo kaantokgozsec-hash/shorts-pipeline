@@ -175,9 +175,11 @@ def _run_job(job_id: str) -> None:
                 top["path"], bottom["path"], out_path,
                 top_muted=bool(cfg.get("top_muted")),
                 bottom_muted=bool(cfg.get("bottom_muted")),
-                main_slot=cfg.get("main_slot") or "auto",
+                main_slot=cfg.get("main_slot") or "top",
                 captions=bool(cfg.get("captions")),
                 fps=int(cfg.get("fps") or collage.DEFAULT_FPS),
+                split=float(cfg.get("split") or 0.5),
+                randomize=cfg.get("randomize") or "bottom",
             )
 
             pr = collage.probe_media(out_path)

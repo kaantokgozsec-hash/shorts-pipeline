@@ -66,9 +66,35 @@ def test_mute():
     print("  mute OK (silent, 30fps)")
 
 
+def test_split():
+    from shorts_generator.collage import _split_heights
+    assert _split_heights(1920, 0.5) == (960, 960)
+    th, bh = _split_heights(1920, 0.65)
+    assert th + bh == 1920 and th > bh, (th, bh)
+    th2, bh2 = _split_heights(1920, 0.30)
+    assert th2 + bh2 == 1920 and th2 < bh2, (th2, bh2)
+    assert _split_heights(1920, 0.05)[0] >= 2  # clamped, never degenerate
+    print("  split OK")
+
+
+def test_length_follows_top():
+    top = os.path.join(TMP, "meme_short.mp4")   # 2s -> defines length
+    bottom = os.path.join(TMP, "game_long.mp4")  # 5s -> trimmed + randomized
+    make_video(top, 2, "320x240", "testsrc")
+    make_video(bottom, 5, "640x360", "smptebars")
+    out = os.path.join(TMP, "len_top.mp4")
+    collage.build_collage(top, bottom, out, main_slot="top", fps=30,
+                          randomize="bottom", split=0.65, verbose=False)
+    pr = collage.probe_media(out)
+    assert abs(pr["duration"] - 2.0) < 0.4, pr["duration"]
+    print(f"  length-follows-meme OK ({pr['duration']}s)")
+
+
 if __name__ == "__main__":
     print("collage self-test")
     test_plan_pairs()
+    test_split()
     test_build()
+    test_length_follows_top()
     test_mute()
     print("ALL PASS")

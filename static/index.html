@@ -518,15 +518,25 @@
           <div class="card">
             <div class="card-head"><div class="card-title"><span class="num">3</span> Length &amp; format</div></div>
             <div class="card-body">
-              <label class="label">Main content (defines the length)</label>
+              <label class="label">Collage length is set by</label>
               <select id="collageMain" class="select" onchange="onCollageSelectionChange()">
-                <option value="auto" selected>Auto — the longest video wins</option>
-                <option value="top">Top video is main</option>
-                <option value="bottom">Bottom video is main</option>
+                <option value="top" selected>Top video (meme) — plays it in full</option>
+                <option value="bottom">Bottom video (gameplay)</option>
+                <option value="auto">Longest video wins</option>
               </select>
-              <div class="hint">When the main video ends the collage ends. If the other side is shorter it loops (with its audio) — no frozen frames, no infinite videos.</div>
+              <div class="hint">The chosen side plays in full; the other side is trimmed to match (and looped if it is shorter).</div>
+
+              <label class="label" style="margin-top:14px;">Randomize start of</label>
+              <select id="collageRandomize" class="select" onchange="onCollageSelectionChange()">
+                <option value="bottom" selected>Bottom (gameplay) — new slice every collage</option>
+                <option value="top">Top (meme)</option>
+                <option value="both">Both</option>
+                <option value="none">None</option>
+              </select>
+              <div class="hint">Picks a different offset into the long footage each time, so it is not always the same opening seconds.</div>
+
               <label class="label" style="margin-top:14px;">Frame rate</label>
-              <select id="collageFps" class="select">
+              <select id="collageFps" class="select" onchange="onCollageSelectionChange()">
                 <option value="60" selected>60 fps</option>
                 <option value="30">30 fps</option>
               </select>
@@ -547,7 +557,12 @@
                 <div class="cp-top" id="cpTop">TOP</div>
                 <div class="cp-bottom" id="cpBottom">BOTTOM</div>
               </div>
-              <div class="hint" style="text-align:center;margin-top:12px;">9:16 · stacked · each source cover-fills its half (black bars trimmed)</div>
+              <div style="margin-top:14px;">
+                <label class="label">Top / bottom split <span id="collageSplitValue" class="kbd">50 / 50</span></label>
+                <input type="range" id="collageSplit" min="25" max="75" step="1" value="50" oninput="onCollageSplitInput(this.value)">
+                <div class="hint">Slide to give the meme more room and squish the gameplay down.</div>
+              </div>
+              <div class="hint" style="text-align:center;margin-top:12px;">9:16 · stacked · each source cover-fills its band (black bars trimmed)</div>
             </div>
           </div>
           <div class="card">
@@ -1151,6 +1166,21 @@
       cpBottom.innerText = `BOTTOM — ${botText || '—'}${mb ? ' (muted)' : ''}`;
       cpTop.classList.toggle('muted', mt);
       cpBottom.classList.toggle('muted', mb);
+      applySplitPreview((parseInt(document.getElementById('collageSplit').value, 10) || 50) / 100);
+    }
+
+    function onCollageSplitInput(v) {
+      const top = parseInt(v, 10);
+      document.getElementById('collageSplitValue').innerText = `${top} / ${100 - top}`;
+      applySplitPreview(top / 100);
+    }
+
+    function applySplitPreview(fraction) {
+      const top = document.getElementById('cpTop');
+      const bottom = document.getElementById('cpBottom');
+      if (!top || !bottom) return;
+      top.style.flex = `0 0 ${(fraction * 100).toFixed(1)}%`;
+      bottom.style.flex = '1 1 auto';
     }
 
     async function submitCollageJob() {
@@ -1167,6 +1197,8 @@
         main_slot: document.getElementById('collageMain').value,
         captions: document.getElementById('collageCaptions').checked,
         fps: parseInt(document.getElementById('collageFps').value, 10) || 60,
+        split: (parseInt(document.getElementById('collageSplit').value, 10) || 50) / 100,
+        randomize: document.getElementById('collageRandomize').value,
         include_wishlist: document.getElementById('collageWishlist').checked,
       };
       const btn = document.getElementById('collageStartBtn');

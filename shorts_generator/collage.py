@@ -39,6 +39,11 @@ _probe_cache: Dict[str, Dict] = {}
 _crop_cache: Dict[str, Optional[str]] = {}
 
 
+def _even(x: float) -> int:
+    v = int(round(x))
+    return v - (v % 2)
+
+
 # --------------------------------------------------------------------------- #
 # Probing + discovery
 # --------------------------------------------------------------------------- #
@@ -199,16 +204,34 @@ def plan_pairs(top_videos: Sequence[Dict], bottom_videos: Sequence[Dict],
 # Build
 # --------------------------------------------------------------------------- #
 
-def _half(out_w: int, out_h: int, pre_crop: Optional[str] = None) -> str:
+def _half(out_w: int, half_h: int, pre_crop: Optional[str] = None) -> str:
     """Cover-crop a source into one half of the vertical frame.
 
     ``pre_crop`` (from cropdetect) removes baked-in letterbox bars first so the
     remaining content actually fills the half.
     """
-    half_h = out_h // 2
     prefix = f"crop={pre_crop}," if pre_crop else ""
     return (f"{prefix}scale={out_w}:{half_h}:force_original_aspect_ratio=increase,"
             f"crop={out_w}:{half_h},setsar=1")
+
+
+def _split_heights(height: int, split: float) -> tuple:
+    """Top/bottom pixel heights for a top fraction in (0,1), summing to height."""
+    split = max(0.2, min(0.8, float(split or 0.5)))
+    top_h = _even(height * split)
+    top_h = max(2, min(top_h, height - 2))
+    bot_h = height - top_h
+    if bot_h % 2:
+        bot_h -= 1
+        top_h += 1
+    return top_h, bot_h
+
+
+def _random_start(src_dur: float, out_dur: float, enabled: bool) -> float:
+    """A random start offset so repeated collages don't reuse the same slice."""
+    if not enabled or src_dur <= out_dur + 0.5:
+        return 0.0
+    return round(random.uniform(0.0, src_dur - out_dur), 3)
 
 
 def build_collage(
@@ -223,6 +246,8 @@ def build_collage(
     fps: int = DEFAULT_FPS,
     width: int = OUT_W,
     height: int = OUT_H,
+    split: float = 0.5,               # top share of the frame (0.2–0.8)
+    randomize: str = "bottom",        # none | top | bottom | both
     verbose: bool = True,
 ) -> str:
     """Render one split-screen collage. Returns out_path."""
@@ -242,16 +267,25 @@ def build_collage(
         main_dur = max(top_pr["duration"], bot_pr["duration"], 1.0)
     main_dur = min(main_dur, MAX_SECONDS)
 
-    loop_top = not main_is_top
-    loop_bottom = main_is_top
+    loop_top = top_pr["duration"] < main_dur - 0.05
+    loop_bottom = bot_pr["duration"] < main_dur - 0.05
 
-    def inputs(path: str, loop: bool) -> List[str]:
-        args = ["-stream_loop", "-1"] if loop else []
+    rand = (randomize or "none").lower()
+    top_start = _random_start(top_pr["duration"], main_dur, rand in ("top", "both"))
+    bot_start = _random_start(bot_pr["duration"], main_dur, rand in ("bottom", "both"))
+
+    def inputs(path: str, loop: bool, start: float) -> List[str]:
+        args: List[str] = []
+        if start > 0.05:
+            args += ["-ss", f"{start:.3f}"]
+        if loop:
+            args += ["-stream_loop", "-1"]
         return args + ["-i", path]
 
+    top_h, bot_h = _split_heights(height, split)
     vf = (
-        f"[0:v]{_half(width, height, detect_content_crop(top_path))},fps={fps}[t];"
-        f"[1:v]{_half(width, height, detect_content_crop(bottom_path))},fps={fps}[b];"
+        f"[0:v]{_half(width, top_h, detect_content_crop(top_path))},fps={fps}[t];"
+        f"[1:v]{_half(width, bot_h, detect_content_crop(bottom_path))},fps={fps}[b];"
         f"[t][b]vstack=inputs=2,format=yuv420p[v]"
     )
 
@@ -263,8 +297,8 @@ def build_collage(
         audio_inputs.append(1)
 
     cmd = ["ffmpeg", "-y", "-loglevel", "error"]
-    cmd += inputs(top_path, loop_top)
-    cmd += inputs(bottom_path, loop_bottom)
+    cmd += inputs(top_path, loop_top, top_start)
+    cmd += inputs(bottom_path, loop_bottom, bot_start)
 
     if len(audio_inputs) == 2:
         graph = (vf + ";"
@@ -292,7 +326,8 @@ def build_collage(
     if verbose:
         who = "top" if main_is_top else "bottom"
         print(f"[collage] {os.path.basename(out_path)} | main={who} "
-              f"({main_dur:.1f}s) | mute=({top_muted},{bottom_muted}) | {fps}fps", flush=True)
+              f"({main_dur:.1f}s) | split={top_h}/{bot_h} | "
+              f"starts=({top_start},{bot_start}) | mute=({top_muted},{bottom_muted}) | {fps}fps", flush=True)
 
     if captions:
         _burn_captions(out_path)
