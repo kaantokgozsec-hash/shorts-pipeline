@@ -1,0 +1,212 @@
+"""Persistent job store + background runner for the Collage tool.
+
+Deliberately separate from `data_manager` / `pipeline_runner` so the main
+clipper is untouched. Jobs live in `data/collage_jobs.json`; rendered files go
+to `output/collage/`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import traceback
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from . import collage
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+JOBS_FILE = DATA_DIR / "collage_jobs.json"
+OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output" / "collage"
+
+_lock = threading.RLock()
+
+
+def init_storage() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    with _lock:
+        if not JOBS_FILE.exists():
+            JOBS_FILE.write_text("[]", encoding="utf-8")
+
+
+def load_jobs() -> List[Dict[str, Any]]:
+    init_storage()
+    with _lock:
+        try:
+            return json.loads(JOBS_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+
+
+def get_job(job_id: str) -> Optional[Dict[str, Any]]:
+    for j in load_jobs():
+        if j.get("id") == job_id:
+            return j
+    return None
+
+
+def create_job(config: Dict[str, Any]) -> Dict[str, Any]:
+    init_storage()
+    job_id = f"col_{int(time.time())}_{os.urandom(2).hex()}"
+    job = {
+        "id": job_id,
+        "kind": "collage",
+        "status": "queued",
+        "progress": 0,
+        "current_stage": "Queued…",
+        "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "config": config,
+        "results": [],
+        "logs": ["[collage] Job queued."],
+        "error": None,
+    }
+    with _lock:
+        jobs = load_jobs()
+        jobs.insert(0, job)
+        JOBS_FILE.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+    return job
+
+
+def update_job(job_id: str, **fields) -> Optional[Dict[str, Any]]:
+    init_storage()
+    with _lock:
+        jobs = load_jobs()
+        target = next((j for j in jobs if j.get("id") == job_id), None)
+        if not target:
+            return None
+        log_line = fields.pop("log_line", None)
+        for k, v in fields.items():
+            target[k] = v
+        if log_line:
+            target.setdefault("logs", []).append(f"[{time.strftime('%H:%M:%S')}] {log_line}")
+        target["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        JOBS_FILE.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+        return target
+
+
+def delete_job(job_id: str) -> bool:
+    init_storage()
+    with _lock:
+        jobs = load_jobs()
+        new = [j for j in jobs if j.get("id") != job_id]
+        if len(new) != len(jobs):
+            JOBS_FILE.write_text(json.dumps(new, indent=2), encoding="utf-8")
+            return True
+    return False
+
+
+# --------------------------------------------------------------------------- #
+# Runner
+# --------------------------------------------------------------------------- #
+
+def _resolve_pairs(cfg: Dict[str, Any]) -> List[Dict]:
+    """Turn the job config into a concrete list of (top, bottom) pairs."""
+    mode = (cfg.get("mode") or "batch").lower()
+
+    if mode == "manual":
+        if not cfg.get("top_path") or not cfg.get("bottom_path"):
+            raise RuntimeError("Manual mode needs both a top and a bottom video.")
+        return [{
+            "top": {"path": cfg["top_path"], "name": os.path.basename(cfg["top_path"])},
+            "bottom": {"path": cfg["bottom_path"], "name": os.path.basename(cfg["bottom_path"])},
+        }]
+
+    materials = collage.list_materials()
+    by_name = {f["name"].lower(): f["videos"] for f in materials["folders"]}
+
+    top_folder = cfg.get("top_folder") or "Memes"
+    bottom_folder = cfg.get("bottom_folder") or "Gameplays"
+    tops = list(by_name.get(top_folder.lower(), []))
+    bottoms = list(by_name.get(bottom_folder.lower(), []))
+
+    # Optionally fold the Wishlist Videos folder into the top pool. If it is
+    # empty (the usual case), nothing changes.
+    if cfg.get("include_wishlist"):
+        tops += list(by_name.get("wishlist videos", []))
+
+    if not tops or not bottoms:
+        raise RuntimeError(
+            f"No videos found. Top folder '{top_folder}' has {len(tops)}, "
+            f"bottom folder '{bottom_folder}' has {len(bottoms)}."
+        )
+
+    count = max(1, int(cfg.get("count") or 5))
+    return collage.plan_pairs(tops, bottoms, count, seed=cfg.get("seed"))
+
+
+def _run_job(job_id: str) -> None:
+    job = get_job(job_id)
+    if not job:
+        return
+    cfg = job.get("config") or {}
+
+    try:
+        update_job(job_id, status="processing", progress=2,
+                   current_stage="Planning collage pairs…",
+                   log_line="Planning sources…")
+        pairs = _resolve_pairs(cfg)
+        if not pairs:
+            raise RuntimeError("No sources available to build a collage.")
+
+        update_job(job_id, progress=5,
+                   current_stage=f"Building {len(pairs)} collage(s)…",
+                   log_line=f"{len(pairs)} pair(s) ready.")
+
+        results: List[Dict[str, Any]] = []
+        total = len(pairs)
+        for i, pair in enumerate(pairs, 1):
+            top = pair["top"]
+            bottom = pair["bottom"]
+            out_name = f"{job_id}_{i:02d}.mp4"
+            out_path = str(OUTPUT_DIR / out_name)
+
+            update_job(
+                job_id,
+                progress=5 + int((i - 1) / total * 92),
+                current_stage=f"Rendering collage {i}/{total}…",
+                log_line=f"#{i}: {top.get('name','?')} + {bottom.get('name','?')}",
+            )
+
+            collage.build_collage(
+                top["path"], bottom["path"], out_path,
+                top_muted=bool(cfg.get("top_muted")),
+                bottom_muted=bool(cfg.get("bottom_muted")),
+                main_slot=cfg.get("main_slot") or "auto",
+                captions=bool(cfg.get("captions")),
+                fps=int(cfg.get("fps") or collage.DEFAULT_FPS),
+            )
+
+            pr = collage.probe_media(out_path)
+            results.append({
+                "index": i,
+                "filename": out_name,
+                "path": out_path,
+                "top_name": os.path.basename(top.get("path", "")),
+                "bottom_name": os.path.basename(bottom.get("path", "")),
+                "duration": round(pr["duration"], 2),
+                "file_size": os.path.getsize(out_path) if os.path.exists(out_path) else 0,
+            })
+            update_job(job_id, results=results, progress=5 + int(i / total * 92),
+                       log_line=f"Collage #{i} done ({results[-1]['file_size']:,} bytes).")
+
+        update_job(job_id, status="completed", progress=100,
+                   current_stage=f"Done — {len(results)} collage(s) ready.",
+                   results=results, log_line="All collages rendered.")
+
+    except Exception as e:  # noqa: BLE001
+        trace = traceback.format_exc()
+        print(f"[collage_jobs] {job_id} failed: {e}\n{trace}", flush=True)
+        update_job(job_id, status="failed", error=str(e),
+                   current_stage=f"Failed: {e}", log_line=f"CRITICAL ERROR: {e}")
+
+
+def launch(job_id: str) -> None:
+    threading.Thread(target=_run_job, args=(job_id,), daemon=True).start()
+
+
+__all__ = ["init_storage", "load_jobs", "get_job", "create_job", "update_job",
+           "delete_job", "launch", "OUTPUT_DIR"]

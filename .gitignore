@@ -4,6 +4,7 @@
 !.env.example
 data/settings.json
 data/jobs.json
+data/collage_jobs.json
 
 # Python & Virtual Environments
 __pycache__/

@@ -188,6 +188,26 @@
     .meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-faint); }
     .empty { text-align: center; color: var(--text-faint); padding: 70px 20px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
 
+    /* ---------- Collage ---------- */
+    .collage-preview {
+      position: relative; width: 100%; max-width: 250px; margin: 0 auto;
+      aspect-ratio: 9 / 16; border-radius: 16px; overflow: hidden;
+      border: 1px solid var(--border-strong); background: #05070a;
+      display: flex; flex-direction: column; box-shadow: 0 16px 40px rgba(0,0,0,.4);
+    }
+    .collage-preview > div {
+      flex: 1; display: grid; place-items: center; padding: 8px; text-align: center;
+      font-size: 11.5px; font-family: 'JetBrains Mono', monospace; line-height: 1.4;
+      word-break: break-word; transition: opacity .15s;
+    }
+    .cp-top { background: linear-gradient(135deg, #2b1e3a, #3a2a52); color: #cdbcff; }
+    .cp-bottom { background: linear-gradient(135deg, #12262b, #173a44); color: #9fe8f5; }
+    .collage-preview .muted { opacity: .38; text-decoration: line-through; }
+    .mat-list { display: flex; flex-direction: column; gap: 8px; }
+    .mat-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+    .mat-row .name { color: var(--text-dim); }
+    .mat-row .count { font-family: 'JetBrains Mono', monospace; color: var(--text); background: var(--surface-3); padding: 2px 8px; border-radius: 6px; font-size: 11.5px; }
+
     /* ---------- Misc ---------- */
     .banner { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius-sm); font-size: 12.5px; line-height: 1.5; }
     .banner-info { background: var(--accent-soft); border: 1px solid rgba(79,124,255,.25); color: #bcd0ff; }
@@ -233,6 +253,7 @@
     </div>
     <nav class="nav">
       <button class="nav-item active" data-view="create" onclick="switchView('create')"><span class="ico">◧</span><span>Create</span></button>
+      <button class="nav-item" data-view="collage" onclick="switchView('collage')"><span class="ico">▥</span><span>Collage</span></button>
       <button class="nav-item" data-view="library" onclick="switchView('library')"><span class="ico">▤</span><span>Library</span></button>
       <button class="nav-item" data-view="settings" onclick="switchView('settings')"><span class="ico">⚙</span><span>Settings</span></button>
       <button class="nav-item" data-view="guide" onclick="switchView('guide')"><span class="ico">◈</span><span>Guide</span></button>
@@ -437,6 +458,130 @@
       </div>
     </section>
 
+    <!-- ============ COLLAGE ============ -->
+    <section class="view" id="view-collage">
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="num">1</span> Sources</div>
+              <span class="badge badge-banner" id="collageRootLabel">materials</span>
+            </div>
+            <div class="card-body">
+              <label class="label">Mode</label>
+              <select id="collageMode" class="select" onchange="onCollageModeChange()">
+                <option value="batch" selected>Random batch — pick N from folders</option>
+                <option value="manual">Manual — choose exact videos</option>
+              </select>
+
+              <div id="collageBatchFields" style="margin-top:16px;">
+                <div class="row">
+                  <div class="col">
+                    <label class="label">Top folder</label>
+                    <select id="collageTopFolder" class="select" onchange="onCollageSelectionChange()"></select>
+                  </div>
+                  <div class="col">
+                    <label class="label">Bottom folder</label>
+                    <select id="collageBottomFolder" class="select" onchange="onCollageSelectionChange()"></select>
+                  </div>
+                </div>
+                <div style="margin-top:14px;">
+                  <label class="label">How many collages <span id="collageCountValue" class="kbd">5</span></label>
+                  <input type="range" id="collageCount" min="1" max="20" step="1" value="5"
+                         oninput="document.getElementById('collageCountValue').innerText=this.value">
+                </div>
+                <label class="toggle" style="margin-top:12px;">
+                  <input type="checkbox" id="collageWishlist">
+                  Include “Wishlist Videos” in the top pool (ignored when empty)
+                </label>
+              </div>
+
+              <div id="collageManualFields" style="margin-top:16px;display:none;">
+                <label class="label">Top video</label>
+                <select id="collageTopVideo" class="select" onchange="onCollageSelectionChange()"></select>
+                <label class="label" style="margin-top:12px;">Bottom video</label>
+                <select id="collageBottomVideo" class="select" onchange="onCollageSelectionChange()"></select>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="num">2</span> Audio &amp; captions</div></div>
+            <div class="card-body">
+              <label class="toggle"><input type="checkbox" id="collageMuteTop" onchange="onCollageSelectionChange()"> Mute top video</label>
+              <label class="toggle" style="margin-top:10px;"><input type="checkbox" id="collageMuteBottom" onchange="onCollageSelectionChange()"> Mute bottom video</label>
+              <label class="toggle" style="margin-top:10px;"><input type="checkbox" id="collageCaptions"> Burn captions</label>
+              <div class="hint">Unmuted tracks are mixed together. Captions are transcribed from the final mix. Muting one side isolates the other's audio.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="num">3</span> Length &amp; format</div></div>
+            <div class="card-body">
+              <label class="label">Main content (defines the length)</label>
+              <select id="collageMain" class="select" onchange="onCollageSelectionChange()">
+                <option value="auto" selected>Auto — the longest video wins</option>
+                <option value="top">Top video is main</option>
+                <option value="bottom">Bottom video is main</option>
+              </select>
+              <div class="hint">When the main video ends the collage ends. If the other side is shorter it loops (with its audio) — no frozen frames, no infinite videos.</div>
+              <label class="label" style="margin-top:14px;">Frame rate</label>
+              <select id="collageFps" class="select">
+                <option value="60" selected>60 fps</option>
+                <option value="30">30 fps</option>
+              </select>
+            </div>
+          </div>
+
+          <button class="btn btn-primary" id="collageStartBtn" style="width:100%;padding:13px;font-size:14px;margin-top:20px;" onclick="submitCollageJob()">Generate collages</button>
+        </div>
+
+        <div class="studio">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">Layout</div>
+              <span class="badge badge-banner" id="collageFpsBadge">60 fps</span>
+            </div>
+            <div class="card-body">
+              <div class="collage-preview">
+                <div class="cp-top" id="cpTop">TOP</div>
+                <div class="cp-bottom" id="cpBottom">BOTTOM</div>
+              </div>
+              <div class="hint" style="text-align:center;margin-top:12px;">9:16 · stacked · each source cover-fills its half (black bars trimmed)</div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><div class="card-title">Materials in JUPITER_MATERIALS</div></div>
+            <div class="card-body"><div class="mat-list" id="collageMaterials"><div class="hint">Loading…</div></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card progress-card" id="collageJobCard" style="margin-top:22px;">
+        <div class="card-head">
+          <div class="card-title"><span id="collageJobTitle">Rendering…</span></div>
+          <span class="badge badge-score" id="collageProgressPct">0%</span>
+        </div>
+        <div class="card-body">
+          <div class="bar"><div class="bar-fill" id="collageBarFill"></div></div>
+          <div class="stage" id="collageStageText">Starting…</div>
+          <div class="logs" id="collageLogs"><div>[collage] waiting…</div></div>
+        </div>
+      </div>
+
+      <div style="margin-top:24px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <div><div class="page-title" style="font-size:15px;">Rendered collages</div><div class="page-sub" id="collageCountLabel">—</div></div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm" onclick="loadCollageJobs()">Refresh</button>
+            <button class="btn btn-sm" onclick="openCollageFolder()">Open folder</button>
+          </div>
+        </div>
+        <div class="gallery" id="collageGrid"></div>
+        <div id="collageEmpty" class="empty">No collages yet. Pick your folders and hit <strong>Generate collages</strong>.</div>
+      </div>
+    </section>
+
     <!-- ============ LIBRARY ============ -->
     <section class="view" id="view-library">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
@@ -522,6 +667,7 @@
   <script>
     const PAGE_META = {
       create: ['Create', 'Turn a long video into vertically framed shorts'],
+      collage: ['Collage', 'Split-screen brainrot clips — gameplay + memes'],
       library: ['Library', 'All rendered shorts and their posting kits'],
       settings: ['Settings', 'Models, keys and hardware'],
       guide: ['Guide', 'How framing, captions and output work'],
@@ -538,6 +684,8 @@
       loadBgmTracks();
       loadJobs();
       onStyleChange(true);
+      loadCollageMaterials();
+      loadCollageJobs();
     });
 
     /* ---------- Views ---------- */
@@ -914,6 +1062,205 @@
           </div>
         </div>`;
       }).join('');
+    }
+
+    /* ---------- Collage tool ---------- */
+    let COLLAGE_MATERIALS = { folders: [] };
+    let collagePollInterval = null;
+
+    function _basename(p) { return (p || '').split(/[\\/]/).pop(); }
+
+    async function loadCollageMaterials() {
+      try {
+        const res = await fetch('/api/collage/materials');
+        COLLAGE_MATERIALS = await res.json();
+      } catch (e) { COLLAGE_MATERIALS = { folders: [] }; }
+
+      const folders = COLLAGE_MATERIALS.folders || [];
+      const label = document.getElementById('collageRootLabel');
+      if (label) label.innerText = (_basename(COLLAGE_MATERIALS.root) || 'materials');
+
+      const topSel = document.getElementById('collageTopFolder');
+      const botSel = document.getElementById('collageBottomFolder');
+      const names = folders.map(f => f.name);
+      const fill = (sel, preferred, fallbackIdx) => {
+        if (!sel) return;
+        sel.innerHTML = '';
+        names.forEach(n => {
+          const o = document.createElement('option');
+          o.value = n; o.innerText = `${n} (${(folders.find(f => f.name === n).count)})`;
+          sel.appendChild(o);
+        });
+        if (preferred && names.includes(preferred)) sel.value = preferred;
+        else if (names[fallbackIdx] !== undefined) sel.value = names[fallbackIdx];
+      };
+      fill(topSel, 'Memes', 0);
+      fill(botSel, 'Gameplays', names.length > 1 ? 1 : 0);
+
+      const buildVideoSelect = (id) => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        sel.innerHTML = '';
+        folders.forEach(f => {
+          const og = document.createElement('optgroup'); og.label = `${f.name} (${f.count})`;
+          f.videos.forEach(v => {
+            const o = document.createElement('option');
+            o.value = v.path; o.innerText = `${v.name} · ${v.duration}s`;
+            og.appendChild(o);
+          });
+          sel.appendChild(og);
+        });
+      };
+      buildVideoSelect('collageTopVideo');
+      buildVideoSelect('collageBottomVideo');
+
+      const panel = document.getElementById('collageMaterials');
+      if (panel) {
+        panel.innerHTML = folders.length
+          ? folders.map(f => `<div class="mat-row"><span class="name">${escapeHtml(f.name)}</span><span class="count">${f.count}</span></div>`).join('')
+          : '<div class="hint">No materials found. Check the folder path.</div>';
+      }
+      onCollageSelectionChange();
+    }
+
+    function onCollageModeChange() {
+      const mode = document.getElementById('collageMode').value;
+      document.getElementById('collageBatchFields').style.display = mode === 'batch' ? 'block' : 'none';
+      document.getElementById('collageManualFields').style.display = mode === 'manual' ? 'block' : 'none';
+      onCollageSelectionChange();
+    }
+
+    function onCollageSelectionChange() {
+      const mode = document.getElementById('collageMode').value;
+      const mt = document.getElementById('collageMuteTop').checked;
+      const mb = document.getElementById('collageMuteBottom').checked;
+      const fps = document.getElementById('collageFps').value;
+      document.getElementById('collageFpsBadge').innerText = fps + ' fps';
+
+      let topText, botText;
+      if (mode === 'manual') {
+        topText = _basename(document.getElementById('collageTopVideo').value);
+        botText = _basename(document.getElementById('collageBottomVideo').value);
+      } else {
+        topText = document.getElementById('collageTopFolder').value;
+        botText = document.getElementById('collageBottomFolder').value;
+      }
+      const cpTop = document.getElementById('cpTop');
+      const cpBottom = document.getElementById('cpBottom');
+      cpTop.innerText = `TOP — ${topText || '—'}${mt ? ' (muted)' : ''}`;
+      cpBottom.innerText = `BOTTOM — ${botText || '—'}${mb ? ' (muted)' : ''}`;
+      cpTop.classList.toggle('muted', mt);
+      cpBottom.classList.toggle('muted', mb);
+    }
+
+    async function submitCollageJob() {
+      const mode = document.getElementById('collageMode').value;
+      const payload = {
+        mode,
+        top_path: mode === 'manual' ? document.getElementById('collageTopVideo').value : null,
+        bottom_path: mode === 'manual' ? document.getElementById('collageBottomVideo').value : null,
+        top_folder: document.getElementById('collageTopFolder').value,
+        bottom_folder: document.getElementById('collageBottomFolder').value,
+        count: parseInt(document.getElementById('collageCount').value, 10) || 5,
+        top_muted: document.getElementById('collageMuteTop').checked,
+        bottom_muted: document.getElementById('collageMuteBottom').checked,
+        main_slot: document.getElementById('collageMain').value,
+        captions: document.getElementById('collageCaptions').checked,
+        fps: parseInt(document.getElementById('collageFps').value, 10) || 60,
+        include_wishlist: document.getElementById('collageWishlist').checked,
+      };
+      const btn = document.getElementById('collageStartBtn');
+      btn.disabled = true; btn.innerText = 'Starting…';
+      try {
+        const res = await fetch('/api/collage/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || `Server error ${res.status}`); }
+        showToast('Collage job started', 'ok');
+        await loadCollageJobs();
+        startCollagePolling();
+      } catch (e) {
+        showToast('Failed to start: ' + e.message, 'bad');
+      } finally {
+        btn.disabled = false; btn.innerText = 'Generate collages';
+      }
+    }
+
+    function startCollagePolling() {
+      if (collagePollInterval) clearInterval(collagePollInterval);
+      collagePollInterval = setInterval(loadCollageJobs, 1500);
+    }
+    function stopCollagePolling() {
+      if (collagePollInterval) { clearInterval(collagePollInterval); collagePollInterval = null; }
+    }
+
+    async function loadCollageJobs() {
+      try {
+        const res = await fetch('/api/collage/jobs');
+        const jobs = await res.json();
+        renderCollageJobs(jobs);
+        const running = jobs.find(j => j.status === 'processing' || j.status === 'queued');
+        if (running) {
+          renderCollageJob(running);
+          if (!collagePollInterval) startCollagePolling();
+        } else {
+          stopCollagePolling();
+        }
+      } catch (e) { console.error('loadCollageJobs', e); }
+    }
+
+    function renderCollageJob(job) {
+      const card = document.getElementById('collageJobCard');
+      card.classList.add('show');
+      document.getElementById('collageJobTitle').innerText = `Collage — ${job.status}`;
+      document.getElementById('collageProgressPct').innerText = `${job.progress}%`;
+      document.getElementById('collageBarFill').style.width = `${job.progress}%`;
+      document.getElementById('collageStageText').innerText = job.current_stage || '';
+      const term = document.getElementById('collageLogs');
+      if (job.logs && job.logs.length) {
+        term.innerHTML = job.logs.map(l => `<div class="${l.includes('ERROR') ? 'err' : ''}">${escapeHtml(l)}</div>`).join('');
+        term.scrollTop = term.scrollHeight;
+      }
+      const bar = document.getElementById('collageBarFill');
+      bar.style.background = job.status === 'failed'
+        ? 'var(--danger)'
+        : (job.status === 'completed' ? 'linear-gradient(90deg,#22c55e,#4f7cff)' : 'linear-gradient(90deg,var(--accent),#8b5cf6)');
+    }
+
+    function renderCollageJobs(jobs) {
+      const grid = document.getElementById('collageGrid');
+      const empty = document.getElementById('collageEmpty');
+      const label = document.getElementById('collageCountLabel');
+      let all = [];
+      jobs.forEach(j => (j.results || []).forEach(r => all.push({ ...r, job_id: j.id })));
+      if (!all.length) {
+        grid.innerHTML = ''; empty.style.display = 'block'; label.innerText = '0 collages';
+        return;
+      }
+      empty.style.display = 'none';
+      label.innerText = `${all.length} collage${all.length === 1 ? '' : 's'}`;
+      grid.innerHTML = all.map(r => `
+        <div class="short-card">
+          <div class="video-wrapper">
+            <video controls preload="metadata">
+              <source src="/api/collage/media/${encodeURIComponent(r.filename)}" type="video/mp4">
+            </video>
+          </div>
+          <div class="short-body">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <span class="badge badge-banner">collage</span>
+              <span class="badge badge-score">${r.duration ? r.duration.toFixed(1) + 's' : ''}</span>
+            </div>
+            <div class="quote"><strong>Top:</strong> ${escapeHtml(r.top_name || '')}<br><strong>Bottom:</strong> ${escapeHtml(r.bottom_name || '')}</div>
+            <div class="meta-row">
+              <span>${r.file_size ? (r.file_size / 1048576).toFixed(1) + ' MB' : ''}</span>
+              <a href="/api/collage/media/${encodeURIComponent(r.filename)}" download class="btn btn-sm">Download</a>
+            </div>
+          </div>
+        </div>`).join('');
+    }
+
+    async function openCollageFolder() {
+      try { await fetch('/api/collage/open-folder', { method: 'POST' }); showToast('Opened collage output folder', 'ok'); }
+      catch (e) { showToast('Could not open folder', 'bad'); }
     }
 
     /* ---------- Misc ---------- */

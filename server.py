@@ -26,7 +26,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from shorts_generator import bgm_manager, data_manager, pipeline_runner, presets, preview
+from shorts_generator import bgm_manager, collage, collage_jobs, data_manager, pipeline_runner, presets, preview
 
 app = FastAPI(
     title="Autonomous Shorts Studio API",
@@ -81,6 +81,7 @@ class CreateJobRequest(BaseModel):
 def startup():
     data_manager.init_storage()
     data_manager.load_settings()
+    collage_jobs.init_storage()
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -100,6 +101,22 @@ class PreviewRequest(BaseModel):
     caption_text: str = "this one change fixed everything"
     active_word: int = 2
     layout_mode: str = "auto"
+
+
+class CollageJobRequest(BaseModel):
+    mode: str = "batch"                    # manual | batch
+    top_path: Optional[str] = None
+    bottom_path: Optional[str] = None
+    top_folder: Optional[str] = "Memes"
+    bottom_folder: Optional[str] = "Gameplays"
+    count: int = 5
+    top_muted: bool = False
+    bottom_muted: bool = False
+    main_slot: str = "auto"                # auto | top | bottom
+    captions: bool = False
+    fps: int = 60
+    include_wishlist: bool = False
+    seed: Optional[int] = None
 
 
 @app.get("/api/fonts")
@@ -364,6 +381,63 @@ def open_folder():
     try:
         os.startfile(str(OUTPUT_DIR))
         return {"status": "opened", "path": str(OUTPUT_DIR)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# --------------------------------------------------------------------------- #
+# Collage tool — split-screen brainrot builder (separate from the clipper)
+# --------------------------------------------------------------------------- #
+
+@app.get("/api/collage/materials")
+def collage_materials():
+    """List the source folders and videos under the materials root."""
+    return collage.list_materials()
+
+
+@app.get("/api/collage/jobs")
+def collage_list_jobs():
+    return collage_jobs.load_jobs()
+
+
+@app.get("/api/collage/jobs/{job_id}")
+def collage_read_job(job_id: str):
+    job = collage_jobs.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Collage job not found")
+    return job
+
+
+@app.post("/api/collage/jobs")
+def collage_create_job(req: CollageJobRequest):
+    if req.mode == "manual" and (not req.top_path or not req.bottom_path):
+        raise HTTPException(status_code=400, detail="Manual mode needs a top and a bottom video.")
+    job = collage_jobs.create_job(req.dict())
+    collage_jobs.launch(job["id"])
+    return job
+
+
+@app.delete("/api/collage/jobs/{job_id}")
+def collage_delete_job(job_id: str):
+    if not collage_jobs.delete_job(job_id):
+        raise HTTPException(status_code=404, detail="Collage job not found")
+    return {"status": "deleted", "id": job_id}
+
+
+@app.get("/api/collage/media/{filename}")
+def collage_media(filename: str):
+    safe = os.path.basename(filename)
+    path = collage_jobs.OUTPUT_DIR / safe
+    if not path.exists() or not path.is_file():
+        raise HTTPException(status_code=404, detail="Collage file not found")
+    return FileResponse(path=str(path), media_type="video/mp4", filename=safe)
+
+
+@app.post("/api/collage/open-folder")
+def collage_open_folder():
+    try:
+        os.startfile(str(collage_jobs.OUTPUT_DIR))
+        return {"status": "opened", "path": str(collage_jobs.OUTPUT_DIR)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

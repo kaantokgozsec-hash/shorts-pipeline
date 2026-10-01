@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.4.0  
+> **Document Version:** 2.5.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -168,6 +168,32 @@ The dashboard is a single-page studio with four views (Create, Library, Settings
 * **Library** shows every rendered short with its ready-to-post title, description and hashtags, and a player/download button.
 * **Settings** holds the provider keys, model, transcription device and the defaults the Create view starts from.
 
+### 3.9. Collage / Split-Screen Tool (`collage.py`, `collage_jobs.py`, Collage tab)
+A **separate tool** for the "brainrot" split-screen style (gameplay on the bottom, a
+meme or clip on top). It does not touch the main clipper in any way — own module,
+own job store (`data/collage_jobs.json`), own output folder (`output/collage/`).
+
+* **Sources** come from `C:\Users\Kaan\Desktop\JUPITER_MATERIALS` (env `COLLAGE_ROOT`).
+  Every subfolder with videos is offered as a pool: `Memes`, `Gameplays`,
+  `Clipped Shorts`, `Random Devlogs`. `Sound Effects` (audio only) is ignored for
+  video pools, and an empty `Wishlist Videos` folder is simply skipped.
+* **Two modes**: *manual* (pick the exact top and bottom video) or *random batch*
+  (choose a top folder, a bottom folder and a count; the runner samples that many
+  pairs). The optional **Include Wishlist Videos** toggle folds that folder into the
+  top pool — when it is empty, nothing changes.
+* **Layout**: each source is cover-cropped to fill its half of a 1080x1920 frame
+  and the two halves are stacked. Before cropping, `cropdetect` trims any baked-in
+  black bars (Messenger/WhatsApp clips carry these), so sources actually fill.
+* **Audio**: each side has an independent **mute** toggle. Unmuted tracks are mixed;
+  if both are muted the collage is silent. Muting one side isolates the other's audio.
+* **Length rule**: one side is the *main* (`auto` = longest, or forced top/bottom).
+  The collage length equals the main duration (capped by `COLLAGE_MAX_SECONDS`,
+  default 180). The **other side loops** (video *and* audio) until the main ends —
+  a 3-second meme or a short gameplay clip never freezes and never runs forever.
+* **Captions**: optional. When on, the final mixed audio is transcribed with
+  faster-whisper and the captions are burned with the same engine as the clipper.
+* **Output**: 9:16, **60 fps** (or 30), H.264 + AAC, `+faststart`.
+
 ---
 
 ## 4. YouTube Shorts Music Copyright & 60-Second Policy
@@ -227,6 +253,13 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
 * `GET /api/presets`: Returns the caption style presets (Classic, Hormozi, Minimal, Documentary) and the default key. All presets currently resolve to the proven Classic styling (`shorts_generator/presets.py` is the single source of truth to differentiate them later).
 * `POST /api/preview-caption`: Body `{font_name, font_size, primary_color, highlight_color, headline_banner, caption_text, active_word, layout_mode}` → returns a real **1080x1920 PNG** of the caption style and framing schematic. Used by the Studio preview pane; no video decode, safe to call on every slider change.
 
+### 5.5. Collage Tool (separate from the clipper)
+* `GET /api/collage/materials`: Scans `COLLAGE_ROOT` (default `JUPITER_MATERIALS`) and returns each folder with its videos (name, path, duration, size, fps, has_audio).
+* `POST /api/collage/jobs`: Body `{mode, top_path, bottom_path, top_folder, bottom_folder, count, top_muted, bottom_muted, main_slot, captions, fps, include_wishlist}` → enqueues a collage job and renders in the background.
+* `GET /api/collage/jobs` · `GET /api/collage/jobs/{id}` · `DELETE /api/collage/jobs/{id}`: Job list / detail / delete.
+* `GET /api/collage/media/{filename}`: Streams a rendered collage (HTTP 206).
+* `POST /api/collage/open-folder`: Opens `output/collage/` in Explorer.
+
 ---
 
 ## 6. Directory Structure & Key Files
@@ -245,9 +278,12 @@ shorts_pipeline/
 ├── output/                      # Rendered 1080x1920 MP4 Shorts (Git-ignored)
 ├── shorts_generator/
 │   ├── bgm_manager.py           # Audio library scanner, upload & explorer bridge
+│   ├── collage.py               # Split-screen builder: discovery, planning, FFmpeg render
+│   ├── collage_jobs.py          # Persistent collage job store + background runner
 │   ├── data_manager.py          # Thread-safe JSON state persistence
 │   ├── highlights.py            # Transcript chunking, LLM viral scoring, boundary snapping, upload kits
 │   ├── pipeline_runner.py       # Asynchronous worker thread coordinator
+│   ├── presets.py               # Caption style presets (Classic/Hormozi/Minimal/Documentary)
 │   ├── preview.py               # Server-side 1080x1920 caption/framing preview renderer
 │   └── local/
 │       ├── clipper.py           # Master clipping, staging & loudness execution loop
@@ -263,6 +299,7 @@ shorts_pipeline/
 ├── tests/
 │   ├── selftest_reframe.py      # Camera / tracker / scene / TRACK+WIDE render tests
 │   ├── selftest_classifier.py   # Content-aware layout classifier tests
+│   ├── selftest_collage.py      # Collage planning / build / mute tests
 │   ├── selftest_clipper.py      # Full cut→reframe→captions→audio end-to-end test
 │   └── selftest_captions_highlights.py # Caption, snapping, re-rank, loudness tests
 ├── Launch_Shorts_Studio.bat     # 1-click Windows desktop startup launcher
@@ -319,6 +356,7 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **2.5.0** — New **Collage tool** (separate sidebar tab, separate job store): stacks two sources into a 9:16 60 fps split-screen, per-side mute, optional captions, automatic black-bar trimming, and a finite-length rule (main side defines the duration, the other side loops). Random-batch sourcing from `JUPITER_MATERIALS` folders with an optional Wishlist pool. New `/api/collage/*` endpoints. Main clipper untouched.
 * **2.4.1** — Caption style presets (Classic / Hormozi / Minimal / Documentary) wired through `/api/presets`, the job pipeline and the Studio UI; all presets currently resolve to the proven Classic style (`presets.py`) ready to be differentiated. Library now hides clips whose files were deleted (no more 404s).
 * **2.4.0** — Local content-aware scene classifier (TRACK / GENERAL / WIDE) so graphics, animation, screen-share and action footage keep the whole frame instead of being cropped to a stray face; corner-face guard. New corporate Studio UI with a live server-rendered 1080x1920 preview, full caption/framing customisation persisted to the job, and new `/api/fonts` + `/api/preview-caption` endpoints. Caption colour/size now configurable end-to-end.
 * **2.3.0** — Scene-aware virtual-camera reframe engine (`reframe.py`): shot detection, sticky speaker tracking, TRACK/GENERAL layouts, beat-synced punch-ins, native `sendcmd` render. Semantic karaoke captions. Sentence-boundary highlight snapping and heuristic re-ranking. Automatic upload kits (title/description/hashtags). Social loudness normalisation (−14 LUFS). 1080p ingestion. Word-level transcript JSON cache. Fixed `shutil` crash in `clipper.py`.
