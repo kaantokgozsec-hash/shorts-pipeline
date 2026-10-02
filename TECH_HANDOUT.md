@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.7.0  
+> **Document Version:** 2.7.1  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -419,9 +419,18 @@ shorts_pipeline/
 * **Detection:** `GET /api/system` now returns `code_stale: true` when the `.py` files changed after the server started, and the dashboard shows an amber **"Restart needed — updates pending"** pill in the top bar (it re-checks every 10s).
 * **Fix:** Restart the dashboard (`Launch_Shorts_Studio.bat`). Applying backend changes always requires a restart; the UI alone does not.
 
+### 8.7. The Server Disappears With No Error (`0xc0000409`)
+* **Symptom:** the dashboard window closes / the server stops "randomly", with no Python traceback. Windows Event Viewer shows `Faulting application name: python.exe`, `Faulting module name: ucrtbase.dll`, `Exception code: 0xc0000409`.
+* **Cause:** a **native C/C++ fast-fail** inside a compiled extension — MediaPipe/TFLite, OpenCV or CTranslate2. Running two heavy jobs at once (two collage runs, or a collage plus a clipping job) drives those native graphs from separate threads; they are not thread-safe and can corrupt the heap, which aborts the whole process.
+* **Fix (2.7.1):**
+  * `shorts_generator/concurrency.py` — one process-wide `HEAVY_LOCK`. The clipper and collage runners take it, so **only one native-heavy job runs at a time**; extra jobs show *"Queued - waiting for the current media job to finish…"*. (Network-only downloads do not take the lock.)
+  * `reframe.py` — the MediaPipe BlazeFace graph is **created once and reused**, with every `detect()` call serialised by a lock, instead of building and closing a new native graph per clip.
+  * `run_dashboard.py` — `faulthandler` (all threads) plus a stdout/stderr tee now write `data/crash.log` and `data/server.log`, so any future crash is captured on disk even if the console window closes.
+
 ---
 
 ## 9. Version History
+* **2.7.1** — **Fix random server crashes** (`0xc0000409` native fast-fail in `ucrtbase.dll`): added a process-wide heavy-job lock so the clipper and collage never run native (MediaPipe/OpenCV/CTranslate2) work concurrently, made the MediaPipe detector shared + lock-serialised instead of per-clip, and added `faulthandler` + `data/server.log` / `data/crash.log` capture.
 * **2.7.0** — **Meme Downloader** tab: paste IG / TikTok / YouTube Shorts links (or a whole profile in bulk mode) and pull full-quality MP4s straight into the material folders, with a target picker, quality cap, duplicate archive, browser UA, per-link error isolation and optional `cookies.txt` upload for Instagram. New `/api/downloader/*` endpoints. Also fixed `GET /api/overlay-media/*` (500 from a dict/str mix-up) so the overlay preview image loads.
 * **2.6.0** — **Fixed screen overlay**: composite an image (e.g. a cockroach PNG) onto the finished frame *after* reframing, so it stays perfectly still on the glass while the video pans/zooms. Normalized placement (resolution-proof), size/rotation/opacity sliders, click-to-place WYSIWYG preview, image picker + upload. Applied to every new clip and collage; new `/api/overlays`, `/api/upload-overlay`, `/api/overlay-media/*` endpoints. Overlay tab added.
 * **2.5.2** — Stale-process guard: `/api/system` reports `code_stale` (backend `.py` files changed after startup) and the dashboard shows a **"Restart needed"** pill, so a UI-only refresh can never masquerade as an applied backend change.

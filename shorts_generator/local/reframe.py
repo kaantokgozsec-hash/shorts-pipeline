@@ -36,11 +36,13 @@ centred crop so a job never dies because a model hiccuped.
 
 from __future__ import annotations
 
+import atexit
 import math
 import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -384,45 +386,76 @@ def ensure_model_exists() -> str:
 
 
 class FaceDetector:
-    """Thin wrapper that keeps MediaPipe optional and failure-tolerant."""
+    """Thin wrapper over a single shared MediaPipe graph.
+
+    The TFLite/MediaPipe graph is native and **not thread-safe**, and building a
+    new one per clip churned native memory. We create it once, serialise every
+    call with a lock, and only close it at process exit.
+    """
 
     def __init__(self, min_confidence: float = 0.45):
-        self._detector = None
-        try:
-            import mediapipe as mp
-            model_file = ensure_model_exists()
-            options = mp.tasks.vision.FaceDetectorOptions(
-                base_options=mp.tasks.BaseOptions(model_asset_path=model_file),
-                running_mode=mp.tasks.vision.RunningMode.IMAGE,
-                min_detection_confidence=min_confidence,
-            )
-            self._mp = mp
-            self._detector = mp.tasks.vision.FaceDetector.create_from_options(options)
-        except Exception as e:  # noqa: BLE001
-            print(f"[reframe] Face detector unavailable ({e}); using motion fallback.", flush=True)
+        self._detector, self._mp = _shared_detector(min_confidence)
 
     def detect(self, frame_bgr: np.ndarray) -> List[Dict]:
-        if self._detector is None:
+        detector, mp = self._detector, self._mp
+        if detector is None:
             return []
-        try:
-            rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-            img = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb)
-            res = self._detector.detect(img)
-        except Exception:
-            return []
-        out: List[Dict] = []
-        for det in res.detections or []:
-            b = det.bounding_box
-            out.append({"box": [b.origin_x, b.origin_y, b.width, b.height],
-                        "score": float(b.width * b.height)})
-        return out
+        with _DETECT_LOCK:
+            try:
+                rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+                img = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                res = detector.detect(img)
+            except Exception:
+                return []
+            out: List[Dict] = []
+            for det in res.detections or []:
+                b = det.bounding_box
+                out.append({"box": [b.origin_x, b.origin_y, b.width, b.height],
+                            "score": float(b.width * b.height)})
+            return out
 
     def close(self) -> None:
-        if self._detector is not None:
+        # Shared across clips; closed once at exit instead.
+        pass
+
+
+_DETECT_LOCK = threading.RLock()
+_SHARED_DETECTOR: Dict[str, object] = {"detector": None, "mp": None, "ready": False}
+
+
+def _shared_detector(min_confidence: float = 0.45):
+    """Create the shared BlazeFace detector once, under the lock."""
+    with _DETECT_LOCK:
+        if not _SHARED_DETECTOR["ready"]:
+            _SHARED_DETECTOR["ready"] = True
             try:
-                self._detector.close()
+                import mediapipe as mp
+                model_file = ensure_model_exists()
+                options = mp.tasks.vision.FaceDetectorOptions(
+                    base_options=mp.tasks.BaseOptions(model_asset_path=model_file),
+                    running_mode=mp.tasks.vision.RunningMode.IMAGE,
+                    min_detection_confidence=min_confidence,
+                )
+                _SHARED_DETECTOR["mp"] = mp
+                _SHARED_DETECTOR["detector"] = mp.tasks.vision.FaceDetector.create_from_options(options)
+            except Exception as e:  # noqa: BLE001
+                print(f"[reframe] Face detector unavailable ({e}); using motion fallback.", flush=True)
+        return _SHARED_DETECTOR["detector"], _SHARED_DETECTOR["mp"]
+
+
+def _shutdown_detector() -> None:
+    with _DETECT_LOCK:
+        det = _SHARED_DETECTOR.get("detector")
+        if det is not None:
+            try:
+                det.close()
             except Exception:
                 pass
+        _SHARED_DETECTOR["detector"] = None
+        _SHARED_DETECTOR["ready"] = False
+
+
+atexit.register(_shutdown_detector)
 
 
 # --------------------------------------------------------------------------- #

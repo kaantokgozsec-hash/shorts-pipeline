@@ -9,6 +9,7 @@ find the owning PID by port number instead.
 """
 
 import os
+import faulthandler
 import socket
 import subprocess
 import sys
@@ -26,6 +27,71 @@ if hasattr(sys.stderr, "reconfigure"):
 
 PORT = 8555
 HOST = "127.0.0.1"
+
+
+class _Tee:
+    """Mirror stdout/stderr into a log file so a crash is still on disk."""
+
+    def __init__(self, stream, handle):
+        self._stream = stream
+        self._handle = handle
+
+    def write(self, data):
+        try:
+            self._stream.write(data)
+        except Exception:
+            pass
+        try:
+            self._handle.write(data)
+            self._handle.flush()
+        except Exception:
+            pass
+        return len(data)
+
+    def flush(self):
+        for s in (self._stream, self._handle):
+            try:
+                s.flush()
+            except Exception:
+                pass
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+def _setup_logging() -> None:
+    """Capture crashes and unhandled exceptions to data/*.log.
+
+    Native crashes (e.g. 0xc0000409 from MediaPipe/OpenCV/TFLite) kill the
+    process with no Python traceback. faulthandler dumps the stacks of every
+    thread at that moment, and the tee keeps the console output on disk.
+    """
+    data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+    os.makedirs(data_dir, exist_ok=True)
+    try:
+        crash_fh = open(os.path.join(data_dir, "crash.log"), "a", encoding="utf-8", buffering=1)
+        faulthandler.enable(file=crash_fh, all_threads=True)
+    except Exception:
+        pass
+    try:
+        log_fh = open(os.path.join(data_dir, "server.log"), "a", encoding="utf-8", buffering=1)
+        sys.stdout = _Tee(sys.stdout, log_fh)
+        sys.stderr = _Tee(sys.stderr, log_fh)
+    except Exception:
+        pass
+
+    def _hook(exc_type, exc, tb):
+        import traceback
+        try:
+            sys.__stderr__.write("".join(traceback.format_exception(exc_type, exc, tb)))
+        except Exception:
+            pass
+
+    sys.excepthook = _hook
+    try:
+        threading.excepthook = lambda args: _hook(args.exc_type, args.exc_value, args.exc_traceback)
+    except Exception:
+        pass
 
 
 def _port_in_use(port: int) -> bool:
@@ -108,6 +174,7 @@ def _open_browser():
 
 
 def main():
+    _setup_logging()
     print("=" * 70)
     print("  AUTONOMOUS SHORTS STUDIO")
     print(f"  Starting local dashboard server at http://{HOST}:{PORT}")

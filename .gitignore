@@ -8,6 +8,8 @@ data/collage_jobs.json
 data/download_jobs.json
 data/cookies.txt
 data/meme_download_archive.txt
+data/server.log
+data/crash.log
 
 # Python & Virtual Environments
 __pycache__/

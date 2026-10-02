@@ -18,6 +18,7 @@ import traceback
 from typing import Dict, List, Optional
 
 from . import data_manager, presets
+from .concurrency import HEAVY_LOCK
 from .highlights import build_upload_kit, get_highlights
 from .local.clipper import crop_highlights_local
 from .local.downloader import download_youtube_local
@@ -292,7 +293,20 @@ def _execute_pipeline_job(job_id: str):
         )
 
 
+def _gated_execute(job_id: str) -> None:
+    """Run one heavy job at a time (see concurrency.HEAVY_LOCK)."""
+    data_manager.update_job(
+        job_id,
+        status="queued",
+        stage="Queued - waiting for the current media job to finish...",
+        log_line="Waiting for the exclusive media slot...",
+    )
+    with HEAVY_LOCK:
+        data_manager.update_job(job_id, log_line="Media slot acquired. Starting pipeline.")
+        _execute_pipeline_job(job_id)
+
+
 def launch_job_in_background(job_id: str):
     """Spawns execution in a detached daemon thread."""
-    t = threading.Thread(target=_execute_pipeline_job, args=(job_id,), daemon=True)
+    t = threading.Thread(target=_gated_execute, args=(job_id,), daemon=True)
     t.start()

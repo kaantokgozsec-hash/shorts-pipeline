@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import collage
+from .concurrency import HEAVY_LOCK
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 JOBS_FILE = DATA_DIR / "collage_jobs.json"
@@ -219,8 +220,18 @@ def _run_job(job_id: str) -> None:
                    current_stage=f"Failed: {e}", log_line=f"CRITICAL ERROR: {e}")
 
 
+def _gated_run(job_id: str) -> None:
+    """One heavy job at a time, shared with the clipper (see concurrency)."""
+    update_job(job_id, status="queued",
+               current_stage="Queued - waiting for the current media job to finish...",
+               log_line="Waiting for the exclusive media slot...")
+    with HEAVY_LOCK:
+        update_job(job_id, log_line="Media slot acquired. Starting collage render.")
+        _run_job(job_id)
+
+
 def launch(job_id: str) -> None:
-    threading.Thread(target=_run_job, args=(job_id,), daemon=True).start()
+    threading.Thread(target=_gated_run, args=(job_id,), daemon=True).start()
 
 
 __all__ = ["init_storage", "load_jobs", "get_job", "create_job", "update_job",
