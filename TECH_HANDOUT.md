@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.6.0  
+> **Document Version:** 2.7.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -221,6 +221,23 @@ collage when enabled (a global setting in `data/settings.json`).
   `rotate` (transparent canvas) → `overlay` at the computed x/y. Video is
   re-encoded, audio is stream-copied.
 
+### 3.11. Meme Downloader (`meme_downloader.py`, Downloader tab)
+Keeps the material folders stocked from Instagram / TikTok / YouTube Shorts using
+the same `yt-dlp` the pipeline already ships. Own job store (`data/download_jobs.json`).
+
+* **Individual links**: paste one per line, pick a target folder (default `Memes`)
+  and a quality cap (`best` / `1080` / `720`), and it downloads the MP4 into that folder.
+* **Bulk mode**: paste a profile URL and it grabs the page's videos, optionally
+  rewriting `instagram.com/<user>` to `.../<user>/reels/` (reels/shorts only) with a
+  max-items cap.
+* **Cookies**: Instagram (and private TikTok) usually require a logged-in session;
+  a `cookies.txt` can be uploaded and is passed to yt-dlp (`data/cookies.txt`, git-ignored).
+* **No duplicates**: a download archive (`data/meme_download_archive.txt`) skips
+  videos already fetched. A browser User-Agent is sent, and one failing link does not
+  abort the batch.
+* **Any folder**: targets are every subfolder of the materials root, plus a custom
+  absolute path field.
+
 ---
 
 ## 4. YouTube Shorts Music Copyright & 60-Second Policy
@@ -293,6 +310,13 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
 * `GET /api/overlay-media/{filename}`: Serves an overlay image for the Studio preview.
 * Overlay settings are stored in `data/settings.json` under `overlay` (`enabled`, `image`, `cx`, `cy`, `width`, `rotation`, `opacity`) and applied to every finished clip and collage.
 
+### 5.7. Meme Downloader
+* `GET /api/downloader/targets`: Returns the material folders (name, path, video count), the default target, and whether `cookies.txt` is present.
+* `POST /api/downloader/jobs`: Body `{pasted|urls, target, quality, mode (single|bulk), playlist_limit, reels_only}` → enqueues a download job.
+* `GET /api/downloader/jobs` · `GET /api/downloader/jobs/{id}` · `DELETE /api/downloader/jobs/{id}`: Job list / detail / delete.
+* `POST /api/downloader/cookies`: Upload a browser `cookies.txt` (needed for Instagram / private TikTok).
+* `POST /api/downloader/open-folder?target=<folder>`: Opens the target folder in Explorer.
+
 ---
 
 ## 6. Directory Structure & Key Files
@@ -315,6 +339,7 @@ shorts_pipeline/
 │   ├── collage_jobs.py          # Persistent collage job store + background runner
 │   ├── data_manager.py          # Thread-safe JSON state persistence
 │   ├── highlights.py            # Transcript chunking, LLM viral scoring, boundary snapping, upload kits
+│   ├── meme_downloader.py       # Stock the material folders from IG/TikTok/YT (yt-dlp) + job runner
 │   ├── overlay.py               # Fixed screen overlay compositor (normalized placement, rotate/opacity)
 │   ├── pipeline_runner.py       # Asynchronous worker thread coordinator
 │   ├── presets.py               # Caption style presets (Classic/Hormozi/Minimal/Documentary)
@@ -334,6 +359,8 @@ shorts_pipeline/
 │   ├── selftest_reframe.py      # Camera / tracker / scene / TRACK+WIDE render tests
 │   ├── selftest_classifier.py   # Content-aware layout classifier tests
 │   ├── selftest_collage.py      # Collage planning / build / mute tests
+│   ├── selftest_downloader.py   # Meme downloader URL/target/job-store tests
+│   ├── selftest_overlay.py      # Overlay geometry + compositing tests
 │   ├── selftest_clipper.py      # Full cut→reframe→captions→audio end-to-end test
 │   └── selftest_captions_highlights.py # Caption, snapping, re-rank, loudness tests
 ├── Launch_Shorts_Studio.bat     # 1-click Windows desktop startup launcher
@@ -395,6 +422,7 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **2.7.0** — **Meme Downloader** tab: paste IG / TikTok / YouTube Shorts links (or a whole profile in bulk mode) and pull full-quality MP4s straight into the material folders, with a target picker, quality cap, duplicate archive, browser UA, per-link error isolation and optional `cookies.txt` upload for Instagram. New `/api/downloader/*` endpoints. Also fixed `GET /api/overlay-media/*` (500 from a dict/str mix-up) so the overlay preview image loads.
 * **2.6.0** — **Fixed screen overlay**: composite an image (e.g. a cockroach PNG) onto the finished frame *after* reframing, so it stays perfectly still on the glass while the video pans/zooms. Normalized placement (resolution-proof), size/rotation/opacity sliders, click-to-place WYSIWYG preview, image picker + upload. Applied to every new clip and collage; new `/api/overlays`, `/api/upload-overlay`, `/api/overlay-media/*` endpoints. Overlay tab added.
 * **2.5.2** — Stale-process guard: `/api/system` reports `code_stale` (backend `.py` files changed after startup) and the dashboard shows a **"Restart needed"** pill, so a UI-only refresh can never masquerade as an applied backend change.
 * **2.5.1** — Collage tool: adjustable **top/bottom split** slider with live preview (default 50/50, e.g. 65/35 to give the meme more room), and **randomized background start** (`randomize`, default bottom) so each collage samples a different slice of the gameplay. Default length source is now the top (meme), giving exact meme-length collages.

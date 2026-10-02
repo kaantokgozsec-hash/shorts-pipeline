@@ -28,7 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
-from shorts_generator import bgm_manager, collage, collage_jobs, data_manager, overlay, pipeline_runner, presets, preview
+from shorts_generator import bgm_manager, collage, collage_jobs, data_manager, meme_downloader, overlay, pipeline_runner, presets, preview
 
 app = FastAPI(
     title="Autonomous Shorts Studio API",
@@ -108,6 +108,7 @@ def startup():
     data_manager.init_storage()
     data_manager.load_settings()
     collage_jobs.init_storage()
+    meme_downloader.init_storage()
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -145,6 +146,16 @@ class CollageJobRequest(BaseModel):
     randomize: str = "bottom"              # none | top | bottom | both
     include_wishlist: bool = False
     seed: Optional[int] = None
+
+
+class DownloadJobRequest(BaseModel):
+    urls: List[str] = []
+    pasted: Optional[str] = None            # raw textarea (one link per line)
+    target: Optional[str] = "Memes"         # folder name under the materials root, or an absolute path
+    quality: str = "best"                   # best | 1080 | 720
+    mode: str = "single"                    # single | bulk (whole profile / reels page)
+    playlist_limit: int = 0                 # 0 = unlimited (bulk)
+    reels_only: bool = True
 
 
 @app.get("/api/fonts")
@@ -498,6 +509,80 @@ def collage_open_folder():
     try:
         os.startfile(str(collage_jobs.OUTPUT_DIR))
         return {"status": "opened", "path": str(collage_jobs.OUTPUT_DIR)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# --------------------------------------------------------------------------- #
+# Meme Downloader — keep the material folders stocked
+# --------------------------------------------------------------------------- #
+
+@app.get("/api/downloader/targets")
+def downloader_targets():
+    """List the folders that downloads can be stored into."""
+    return meme_downloader.list_targets()
+
+
+@app.get("/api/downloader/jobs")
+def downloader_list_jobs():
+    return meme_downloader.load_jobs()
+
+
+@app.get("/api/downloader/jobs/{job_id}")
+def downloader_read_job(job_id: str):
+    job = meme_downloader.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Download job not found")
+    return job
+
+
+@app.post("/api/downloader/jobs")
+def downloader_create_job(req: DownloadJobRequest):
+    urls = [u.strip() for u in (req.urls or []) if u and u.strip()]
+    if req.pasted:
+        urls += [line.strip() for line in req.pasted.splitlines() if line.strip()]
+    if not urls:
+        raise HTTPException(status_code=400, detail="Paste at least one link.")
+    if req.mode == "bulk":
+        expanded = []
+        for u in urls:
+            expanded.extend(meme_downloader.normalize_urls(u, req.reels_only))
+        urls = expanded
+    job = meme_downloader.create_job({
+        "urls": urls,
+        "target": req.target or "Memes",
+        "quality": req.quality or "best",
+        "mode": req.mode or "single",
+        "playlist_limit": req.playlist_limit or 0,
+    })
+    meme_downloader.launch(job["id"])
+    return job
+
+
+@app.delete("/api/downloader/jobs/{job_id}")
+def downloader_delete_job(job_id: str):
+    if not meme_downloader.delete_job(job_id):
+        raise HTTPException(status_code=404, detail="Download job not found")
+    return {"status": "deleted", "id": job_id}
+
+
+@app.post("/api/downloader/cookies")
+async def downloader_upload_cookies(file: UploadFile = File(...)):
+    """Save a browser-exported cookies.txt (needed for Instagram / private TikTok)."""
+    try:
+        content = await file.read()
+        path = meme_downloader.save_cookies(content)
+        return {"status": "success", "path": path}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save cookies: {e}")
+
+
+@app.post("/api/downloader/open-folder")
+def downloader_open_folder(target: Optional[str] = None):
+    try:
+        folder = meme_downloader.resolve_target(target)
+        os.startfile(str(folder))
+        return {"status": "opened", "path": str(folder)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

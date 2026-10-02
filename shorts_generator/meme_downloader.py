@@ -1,0 +1,347 @@
+"""Meme Downloader: keep the material folders stocked from IG / TikTok / YT Shorts.
+
+A standalone tool (own job store, own runner) that downloads individual links or
+whole profile pages into a chosen folder under the materials root (default
+`JUPITER_MATERIALS\\Memes`). Built on the `yt-dlp` already used by the pipeline.
+
+Notes:
+  * Instagram in particular rate-limits and often requires a logged-in session,
+    so a **cookies.txt** (exported from a browser) can be dropped in and is
+    passed to yt-dlp when present.
+  * A download archive prevents re-downloading the same video twice.
+  * Bulk mode downloads a profile/reels page; `playlist_limit` caps how many.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import traceback
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_ROOT = os.getenv("MEME_ROOT", os.getenv("COLLAGE_ROOT", r"C:\Users\Kaan\Desktop\JUPITER_MATERIALS"))
+VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}
+DEFAULT_TARGET = "Memes"
+
+DATA_DIR = PROJECT_ROOT / "data"
+JOBS_FILE = DATA_DIR / "download_jobs.json"
+ARCHIVE_FILE = DATA_DIR / "meme_download_archive.txt"
+COOKIES_FILE = DATA_DIR / "cookies.txt"
+
+_lock = threading.RLock()
+
+
+# --------------------------------------------------------------------------- #
+# Targets
+# --------------------------------------------------------------------------- #
+
+def _count_videos(folder: Path) -> int:
+    try:
+        return sum(1 for f in folder.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXTS)
+    except OSError:
+        return 0
+
+
+def list_targets(root: Optional[str] = None) -> Dict[str, Any]:
+    root = root or DEFAULT_ROOT
+    root_path = Path(root)
+    targets = []
+    if root_path.is_dir():
+        for sub in sorted(p for p in root_path.iterdir() if p.is_dir()):
+            targets.append({
+                "name": sub.name,
+                "path": str(sub),
+                "count": _count_videos(sub),
+            })
+    return {
+        "root": root,
+        "targets": targets,
+        "default": DEFAULT_TARGET,
+        "has_cookies": COOKIES_FILE.is_file(),
+    }
+
+
+def resolve_target(name_or_path: Optional[str], root: Optional[str] = None) -> Path:
+    """Accept a folder name (under root) or an absolute path."""
+    value = (name_or_path or DEFAULT_TARGET).strip()
+    p = Path(value)
+    if p.is_absolute():
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    root_path = Path(root or DEFAULT_ROOT)
+    dest = root_path / value
+    dest.mkdir(parents=True, exist_ok=True)
+    return dest
+
+
+def save_cookies(data: bytes) -> str:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    COOKIES_FILE.write_bytes(data)
+    return str(COOKIES_FILE)
+
+
+# --------------------------------------------------------------------------- #
+# Job store
+# --------------------------------------------------------------------------- #
+
+def init_storage() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with _lock:
+        if not JOBS_FILE.exists():
+            JOBS_FILE.write_text("[]", encoding="utf-8")
+
+
+def load_jobs() -> List[Dict[str, Any]]:
+    init_storage()
+    with _lock:
+        try:
+            return json.loads(JOBS_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+
+
+def get_job(job_id: str) -> Optional[Dict[str, Any]]:
+    for j in load_jobs():
+        if j.get("id") == job_id:
+            return j
+    return None
+
+
+def create_job(config: Dict[str, Any]) -> Dict[str, Any]:
+    init_storage()
+    job_id = f"dl_{int(time.time())}_{os.urandom(2).hex()}"
+    job = {
+        "id": job_id,
+        "kind": "download",
+        "status": "queued",
+        "progress": 0,
+        "current_stage": "Queued...",
+        "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "config": config,
+        "results": [],
+        "logs": ["[download] Job queued."],
+        "error": None,
+    }
+    with _lock:
+        jobs = load_jobs()
+        jobs.insert(0, job)
+        JOBS_FILE.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+    return job
+
+
+def update_job(job_id: str, **fields) -> Optional[Dict[str, Any]]:
+    init_storage()
+    with _lock:
+        jobs = load_jobs()
+        target = next((j for j in jobs if j.get("id") == job_id), None)
+        if not target:
+            return None
+        log_line = fields.pop("log_line", None)
+        for k, v in fields.items():
+            target[k] = v
+        if log_line:
+            target.setdefault("logs", []).append(f"[{time.strftime('%H:%M:%S')}] {log_line}")
+        target["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        JOBS_FILE.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+        return target
+
+
+def delete_job(job_id: str) -> bool:
+    init_storage()
+    with _lock:
+        jobs = load_jobs()
+        new = [j for j in jobs if j.get("id") != job_id]
+        if len(new) != len(jobs):
+            JOBS_FILE.write_text(json.dumps(new, indent=2), encoding="utf-8")
+            return True
+    return False
+
+
+# --------------------------------------------------------------------------- #
+# URL helpers
+# --------------------------------------------------------------------------- #
+
+def normalize_urls(url: str, reels_only: bool = True) -> List[str]:
+    """Expand a profile URL to its reels/shorts tab when requested."""
+    u = (url or "").strip()
+    if not u:
+        return []
+    if not u.startswith("http"):
+        u = "https://" + u
+    low = u.lower()
+    if reels_only and "instagram.com" in low and "/reels" not in low and "/p/" not in low and "/reel/" not in low:
+        u = u.rstrip("/") + "/reels/"
+    return [u]
+
+
+def _quality_format(quality: str) -> str:
+    q = (quality or "best").lower()
+    if q in ("1080", "1080p"):
+        h = 1080
+    elif q in ("720", "720p"):
+        h = 720
+    else:
+        return "bv*+ba/b"
+    return (f"bv*[height<={h}]+ba/b[height<={h}]/b")
+
+
+def _final_path(ydl, info: Dict) -> Optional[str]:
+    for key in ("filepath", "_filename"):
+        p = info.get(key)
+        if p and os.path.exists(p):
+            return p
+    try:
+        base = ydl.prepare_filename(info)
+    except Exception:
+        base = None
+    if base:
+        stem, _ = os.path.splitext(base)
+        for ext in (".mp4", ".mkv", ".webm", ".mov", ".m4v"):
+            if os.path.exists(stem + ext):
+                return stem + ext
+        if os.path.exists(base):
+            return base
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# Runner
+# --------------------------------------------------------------------------- #
+
+def _download_one(job_id: str, url: str, dest: Path, quality: str,
+                  playlist_limit: int, index: int, total: int) -> List[Dict]:
+    import yt_dlp
+
+    results: List[Dict] = []
+    state = {"pct": 0}
+
+    def hook(d):
+        if d.get("status") == "downloading":
+            total_bytes = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            got = d.get("downloaded_bytes") or 0
+            frac = (got / total_bytes) if total_bytes else 0
+            overall = int(((index - 1) + frac) / max(1, total) * 100)
+            if overall != state["pct"] and overall % 2 == 0:
+                state["pct"] = overall
+                update_job(job_id, progress=min(99, overall),
+                           current_stage=f"Downloading {index}/{total}: {d.get('_percent_str','').strip()}")
+
+    opts = {
+        "format": _quality_format(quality),
+        "merge_output_format": "mp4",
+        "outtmpl": str(dest / "%(title).60s [%(id)s].%(ext)s"),
+        "restrictfilenames": False,
+        "windowsfilenames": True,
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "ignoreerrors": True,
+        "retries": 3,
+        "fragment_retries": 3,
+        "socket_timeout": 30,
+        "download_archive": str(ARCHIVE_FILE),
+        "progress_hooks": [hook],
+        "overwrites": False,
+        "postprocessors": [{"key": "FFmpegMetadata"}],
+        # Many hosts (and yt-dlp's generic extractor) 403 a default request.
+        "http_headers": {
+            "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                           "AppleWebKit/537.36 (KHTML, like Gecko) "
+                           "Chrome/124.0.0.0 Safari/537.36"),
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+    }
+    if playlist_limit and playlist_limit > 0:
+        opts["playlistend"] = playlist_limit
+    if COOKIES_FILE.is_file():
+        opts["cookiefile"] = str(COOKIES_FILE)
+
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+
+    entries = []
+    if isinstance(info, dict):
+        if info.get("entries"):
+            entries = [e for e in info["entries"] if e]
+        else:
+            entries = [info]
+
+    for e in entries:
+        path = _final_path(ydl, e)
+        if not path:
+            continue
+        size = os.path.getsize(path) if os.path.exists(path) else 0
+        results.append({
+            "url": url,
+            "file": os.path.basename(path),
+            "path": path,
+            "title": e.get("title") or os.path.basename(path),
+            "size": size,
+        })
+    return results
+
+
+def _run_job(job_id: str) -> None:
+    job = get_job(job_id)
+    if not job:
+        return
+    cfg = job.get("config") or {}
+    urls: List[str] = cfg.get("urls") or []
+    try:
+        if not urls:
+            raise RuntimeError("No links provided.")
+
+        dest = resolve_target(cfg.get("target"))
+        quality = cfg.get("quality") or "best"
+        playlist_limit = int(cfg.get("playlist_limit") or 0)
+        mode = (cfg.get("mode") or "single").lower()
+
+        update_job(job_id, status="processing", progress=1,
+                   current_stage=f"Preparing {len(urls)} link(s)...",
+                   log_line=f"Target: {dest}")
+
+        all_results: List[Dict] = []
+        total = len(urls)
+        for i, url in enumerate(urls, 1):
+            update_job(job_id, current_stage=f"[{i}/{total}] {url[:70]}",
+                       log_line=f"Fetching: {url[:100]}")
+            try:
+                got = _download_one(job_id, url, dest, quality,
+                                    playlist_limit if mode == "bulk" else 0, i, total)
+                all_results.extend(got)
+                update_job(job_id, results=all_results,
+                           log_line=f"  -> {len(got)} file(s) saved.")
+            except Exception as e:  # noqa: BLE001
+                # One bad link (private / login-walled) must not kill the batch.
+                update_job(job_id, log_line=f"  ! failed: {str(e)[:160]}")
+
+        if not all_results:
+            raise RuntimeError(
+                "Nothing downloaded. Instagram/TikTok often need cookies - "
+                "upload a cookies.txt in the Downloader tab and retry."
+            )
+
+        update_job(job_id, status="completed", progress=100,
+                   current_stage=f"Done - {len(all_results)} file(s) saved to {dest.name}.",
+                   results=all_results,
+                   log_line="Batch complete.")
+
+    except Exception as e:  # noqa: BLE001
+        trace = traceback.format_exc()
+        print(f"[downloader] {job_id} failed: {e}\n{trace}", flush=True)
+        update_job(job_id, status="failed", error=str(e),
+                   current_stage=f"Failed: {e}", log_line=f"CRITICAL ERROR: {e}")
+
+
+def launch(job_id: str) -> None:
+    threading.Thread(target=_run_job, args=(job_id,), daemon=True).start()
+
+
+__all__ = ["list_targets", "resolve_target", "normalize_urls", "save_cookies",
+           "init_storage", "load_jobs", "get_job", "create_job", "update_job",
+           "delete_job", "launch", "COOKIES_FILE", "DEFAULT_ROOT"]

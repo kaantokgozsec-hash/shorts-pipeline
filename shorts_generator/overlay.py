@@ -66,9 +66,13 @@ def save_overlay(filename: str, data: bytes) -> Dict[str, object]:
     return {"name": dest.name, "path": str(dest), "width": size[0], "height": size[1]}
 
 
-def resolve_image(spec: Dict) -> Optional[str]:
-    """Return an absolute image path from the spec (name or path)."""
-    value = (spec or {}).get("image") or ""
+def resolve_image(spec) -> Optional[str]:
+    """Return an absolute image path from a spec dict, or from a bare name/path."""
+    if isinstance(spec, str):
+        value = spec
+    else:
+        value = (spec or {}).get("image") or ""
+    value = (value or "").strip()
     if not value:
         return None
     p = Path(value)

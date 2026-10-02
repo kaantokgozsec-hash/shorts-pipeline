@@ -274,6 +274,7 @@
     <nav class="nav">
       <button class="nav-item active" data-view="create" onclick="switchView('create')"><span class="ico">◧</span><span>Create</span></button>
       <button class="nav-item" data-view="collage" onclick="switchView('collage')"><span class="ico">▥</span><span>Collage</span></button>
+      <button class="nav-item" data-view="downloader" onclick="switchView('downloader')"><span class="ico">⤓</span><span>Downloader</span></button>
       <button class="nav-item" data-view="overlay" onclick="switchView('overlay')"><span class="ico">◉</span><span>Overlay</span></button>
       <button class="nav-item" data-view="library" onclick="switchView('library')"><span class="ico">▤</span><span>Library</span></button>
       <button class="nav-item" data-view="settings" onclick="switchView('settings')"><span class="ico">⚙</span><span>Settings</span></button>
@@ -619,6 +620,119 @@
       </div>
     </section>
 
+    <!-- ============ DOWNLOADER ============ -->
+    <section class="view" id="view-downloader">
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="num">1</span> Links</div>
+              <span class="badge badge-banner" id="dlCookiesBadge">cookies: ?</span>
+            </div>
+            <div class="card-body">
+              <label class="label">Paste links — one per line (Instagram / TikTok / YouTube Shorts)</label>
+              <textarea id="dlUrls" class="input" rows="6" style="resize:vertical;font-family:'JetBrains Mono',monospace;font-size:12.5px;"
+                placeholder="https://www.instagram.com/reel/XXXXXXXXX/&#10;https://www.tiktok.com/@user/video/1234567890&#10;https://www.youtube.com/shorts/XXXXXXXXXXX"></textarea>
+              <div class="hint">Individual posts / reels / videos. Use <strong>Bulk</strong> below to pull a whole page.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="num">2</span> Where &amp; what</div></div>
+            <div class="card-body">
+              <div class="row">
+                <div class="col">
+                  <label class="label">Save into</label>
+                  <select id="dlTarget" class="select"></select>
+                </div>
+                <div class="col">
+                  <label class="label">Quality</label>
+                  <select id="dlQuality" class="select">
+                    <option value="best" selected>Best available (full quality)</option>
+                    <option value="1080">1080p max</option>
+                    <option value="720">720p max</option>
+                  </select>
+                </div>
+              </div>
+              <label class="label" style="margin-top:14px;">Custom folder (optional — overrides the select)</label>
+              <input type="text" id="dlCustomTarget" class="input" placeholder="C:\Users\Kaan\Desktop\JUPITER_MATERIALS\Memes">
+
+              <div style="margin-top:16px;">
+                <label class="label">Mode</label>
+                <select id="dlMode" class="select" onchange="onDownloaderModeChange()">
+                  <option value="single" selected>Individual links</option>
+                  <option value="bulk">Whole page / profile — grab all reels</option>
+                </select>
+              </div>
+              <div id="dlBulkFields" style="display:none;margin-top:14px;">
+                <div class="row">
+                  <div class="col">
+                    <label class="label">Max items <span class="kbd">0 = all</span></label>
+                    <input type="number" id="dlLimit" class="input" min="0" value="30">
+                  </div>
+                  <div class="col" style="display:flex;align-items:flex-end;padding-bottom:6px;">
+                    <label class="toggle"><input type="checkbox" id="dlReelsOnly" checked> Reels / shorts only</label>
+                  </div>
+                </div>
+                <div class="hint">Paste a profile URL, e.g. <code>instagram.com/username</code> or <code>tiktok.com/@username</code>.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="num">3</span> Instagram cookies</div></div>
+            <div class="card-body">
+              <div class="hint">Instagram (and private TikTok) usually need a logged-in session. Export a <code>cookies.txt</code> from your browser with a “Get cookies.txt” extension and upload it here.</div>
+              <div style="margin-top:12px;display:flex;gap:10px;align-items:center;">
+                <label class="btn btn-sm" style="cursor:pointer;">Upload cookies.txt
+                  <input type="file" id="dlCookiesFile" accept=".txt" style="display:none" onchange="uploadCookies(this)">
+                </label>
+                <span class="badge" id="dlCookiesState" style="background:var(--surface-3);color:var(--text-dim);">checking…</span>
+              </div>
+            </div>
+          </div>
+
+          <button class="btn btn-primary" id="dlStartBtn" style="width:100%;padding:13px;font-size:14px;margin-top:20px;" onclick="submitDownloadJob()">Download</button>
+        </div>
+
+        <div class="studio">
+          <div class="card">
+            <div class="card-head"><div class="card-title">Stock levels</div></div>
+            <div class="card-body"><div class="mat-list" id="dlTargets"><div class="hint">Loading…</div></div></div>
+          </div>
+          <div class="card">
+            <div class="card-body">
+              <div class="banner banner-info">Files land straight in your material folders, so new collages pick them up immediately. Already-downloaded videos are skipped automatically.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card progress-card" id="dlJobCard" style="margin-top:22px;">
+        <div class="card-head">
+          <div class="card-title"><span id="dlJobTitle">Downloading…</span></div>
+          <span class="badge badge-score" id="dlProgressPct">0%</span>
+        </div>
+        <div class="card-body">
+          <div class="bar"><div class="bar-fill" id="dlBarFill"></div></div>
+          <div class="stage" id="dlStageText">Starting…</div>
+          <div class="logs" id="dlLogs"><div>[download] waiting…</div></div>
+        </div>
+      </div>
+
+      <div style="margin-top:24px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+          <div><div class="page-title" style="font-size:15px;">Downloaded</div><div class="page-sub" id="dlCountLabel">—</div></div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm" onclick="loadDownloadJobs()">Refresh</button>
+            <button class="btn btn-sm" onclick="openDownloadFolder()">Open folder</button>
+          </div>
+        </div>
+        <div id="dlResults" style="display:flex;flex-direction:column;gap:8px;"></div>
+        <div id="dlEmpty" class="empty">No downloads yet. Paste some links above and hit <strong>Download</strong>.</div>
+      </div>
+    </section>
+
     <!-- ============ OVERLAY ============ -->
     <section class="view" id="view-overlay">
       <div class="grid-2">
@@ -775,6 +889,7 @@
     const PAGE_META = {
       create: ['Create', 'Turn a long video into vertically framed shorts'],
       collage: ['Collage', 'Split-screen brainrot clips — gameplay + memes'],
+      downloader: ['Downloader', 'Stock the meme folders from IG / TikTok / Shorts'],
       overlay: ['Overlay', 'A fixed image stuck to the glass over every output'],
       library: ['Library', 'All rendered shorts and their posting kits'],
       settings: ['Settings', 'Models, keys and hardware'],
@@ -795,6 +910,8 @@
       loadCollageMaterials();
       loadCollageJobs();
       loadOverlays();
+      loadDownloaderTargets();
+      loadDownloadJobs();
       setInterval(fetchSystemStatus, 10000);
     });
 
@@ -1405,6 +1522,145 @@
     async function openCollageFolder() {
       try { await fetch('/api/collage/open-folder', { method: 'POST' }); showToast('Opened collage output folder', 'ok'); }
       catch (e) { showToast('Could not open folder', 'bad'); }
+    }
+
+    /* ---------- Meme Downloader ---------- */
+    let dlPollInterval = null;
+
+    async function loadDownloaderTargets() {
+      try {
+        const res = await fetch('/api/downloader/targets');
+        const d = await res.json();
+        const sel = document.getElementById('dlTarget');
+        if (sel) {
+          const cur = sel.value;
+          sel.innerHTML = '';
+          (d.targets || []).forEach(t => {
+            const o = document.createElement('option');
+            o.value = t.name; o.innerText = `${t.name} (${t.count})`;
+            sel.appendChild(o);
+          });
+          if (cur && (d.targets || []).some(t => t.name === cur)) sel.value = cur;
+          else if (d.default) sel.value = d.default;
+        }
+        const panel = document.getElementById('dlTargets');
+        if (panel) {
+          panel.innerHTML = (d.targets || []).length
+            ? d.targets.map(t => `<div class="mat-row"><span class="name">${escapeHtml(t.name)}</span><span class="count">${t.count}</span></div>`).join('')
+            : '<div class="hint">No folders found.</div>';
+        }
+        setCookiesBadge(!!d.has_cookies);
+      } catch (e) { console.error('loadDownloaderTargets', e); }
+    }
+
+    function setCookiesBadge(has) {
+      const b = document.getElementById('dlCookiesBadge');
+      if (b) b.innerText = 'cookies: ' + (has ? 'ready' : 'none');
+      const s = document.getElementById('dlCookiesState');
+      if (s) { s.innerText = has ? 'loaded \u2713' : 'not uploaded'; s.style.color = has ? '#7ee2a3' : 'var(--text-dim)'; }
+    }
+
+    function onDownloaderModeChange() {
+      const m = document.getElementById('dlMode').value;
+      document.getElementById('dlBulkFields').style.display = m === 'bulk' ? 'block' : 'none';
+    }
+
+    async function uploadCookies(input) {
+      if (!input.files || !input.files.length) return;
+      const fd = new FormData(); fd.append('file', input.files[0]);
+      try {
+        const res = await fetch('/api/downloader/cookies', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error('upload failed');
+        showToast('Cookies saved — Instagram/TikTok should work now', 'ok');
+        loadDownloaderTargets();
+      } catch (e) { showToast('Cookie upload failed', 'bad'); }
+      finally { input.value = ''; }
+    }
+
+    async function submitDownloadJob() {
+      const mode = document.getElementById('dlMode').value;
+      const custom = document.getElementById('dlCustomTarget').value.trim();
+      const payload = {
+        pasted: document.getElementById('dlUrls').value,
+        target: custom || document.getElementById('dlTarget').value,
+        quality: document.getElementById('dlQuality').value,
+        mode,
+        playlist_limit: parseInt(document.getElementById('dlLimit').value, 10) || 0,
+        reels_only: document.getElementById('dlReelsOnly').checked,
+      };
+      const btn = document.getElementById('dlStartBtn');
+      btn.disabled = true; btn.innerText = 'Starting…';
+      try {
+        const res = await fetch('/api/downloader/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || ('Server error ' + res.status)); }
+        showToast('Download started', 'ok');
+        document.getElementById('dlUrls').value = '';
+        await loadDownloadJobs();
+        startDownloadPolling();
+      } catch (e) { showToast('Failed: ' + e.message, 'bad'); }
+      finally { btn.disabled = false; btn.innerText = 'Download'; }
+    }
+
+    function startDownloadPolling() { if (dlPollInterval) clearInterval(dlPollInterval); dlPollInterval = setInterval(loadDownloadJobs, 1500); }
+    function stopDownloadPolling() { if (dlPollInterval) { clearInterval(dlPollInterval); dlPollInterval = null; } }
+
+    async function loadDownloadJobs() {
+      try {
+        const res = await fetch('/api/downloader/jobs');
+        const jobs = await res.json();
+        renderDownloadJobs(jobs);
+        const running = jobs.find(j => j.status === 'processing' || j.status === 'queued');
+        if (running) { renderDownloadJob(running); if (!dlPollInterval) startDownloadPolling(); }
+        else stopDownloadPolling();
+      } catch (e) { console.error('loadDownloadJobs', e); }
+    }
+
+    function renderDownloadJob(job) {
+      const card = document.getElementById('dlJobCard');
+      card.classList.add('show');
+      document.getElementById('dlJobTitle').innerText = 'Download — ' + job.status;
+      document.getElementById('dlProgressPct').innerText = job.progress + '%';
+      document.getElementById('dlBarFill').style.width = job.progress + '%';
+      document.getElementById('dlStageText').innerText = job.current_stage || '';
+      const term = document.getElementById('dlLogs');
+      if (job.logs && job.logs.length) {
+        term.innerHTML = job.logs.map(l => `<div class="${l.includes('ERROR') ? 'err' : ''}">${escapeHtml(l)}</div>`).join('');
+        term.scrollTop = term.scrollHeight;
+      }
+      const bar = document.getElementById('dlBarFill');
+      bar.style.background = job.status === 'failed'
+        ? 'var(--danger)'
+        : (job.status === 'completed' ? 'linear-gradient(90deg,#22c55e,#4f7cff)' : 'linear-gradient(90deg,var(--accent),#8b5cf6)');
+    }
+
+    function renderDownloadJobs(jobs) {
+      const box = document.getElementById('dlResults');
+      const empty = document.getElementById('dlEmpty');
+      const label = document.getElementById('dlCountLabel');
+      let all = [];
+      jobs.forEach(j => (j.results || []).forEach(r => all.push(r)));
+      if (!all.length) { box.innerHTML = ''; empty.style.display = 'block'; label.innerText = '0 files'; return; }
+      empty.style.display = 'none';
+      label.innerText = all.length + ' file' + (all.length === 1 ? '' : 's');
+      box.innerHTML = all.map(r => `
+        <div class="card" style="padding:12px 14px;">
+          <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;">
+            <div style="min-width:0;">
+              <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.title || r.file)}</div>
+              <div class="hint" style="margin-top:2px;">${escapeHtml(r.file)}${r.size ? ' · ' + (r.size / 1048576).toFixed(1) + ' MB' : ''}</div>
+            </div>
+            <span class="badge badge-score">saved</span>
+          </div>
+        </div>`).join('');
+    }
+
+    async function openDownloadFolder() {
+      const custom = document.getElementById('dlCustomTarget').value.trim();
+      const target = custom || document.getElementById('dlTarget').value;
+      try {
+        const res = await fetch('/api/downloader/open-folder?target=' + encodeURIComponent(target), { method: 'POST' });
+        showToast(res.ok ? ('Opened ' + target) : 'Could not open folder', res.ok ? 'ok' : 'bad');
+      } catch (e) { showToast('Could not open folder', 'bad'); }
     }
 
     /* ---------- Fixed screen overlay ---------- */
