@@ -21,10 +21,12 @@ def test_normalize():
 
 
 def test_format():
-    assert "1080" in md._quality_format("1080")
+    fmt = md._quality_format("1080")
+    assert "1080" in fmt
+    assert "avc1" in fmt, "should prefer H.264 at the source"
+    assert "avc1" in md._quality_format("best")
     assert "720" in md._quality_format("720p")
-    assert md._quality_format("best") == "bv*+ba/b"
-    print("  quality format OK")
+    print("  quality format OK (prefers avc1/mp4a)")
 
 
 def test_targets():

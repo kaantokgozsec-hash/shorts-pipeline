@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import threading
 import time
 import traceback
@@ -201,14 +203,83 @@ def normalize_urls(url: str, reels_only: bool = True) -> List[str]:
 
 
 def _quality_format(quality: str) -> str:
+    """Format selector that PREFERS H.264 + AAC.
+
+    `merge_output_format: mp4` only sets the container, not the codecs: sites
+    like Instagram serve VP9 DASH streams, and yt-dlp will happily put VP9 in an
+    .mp4 — which WhatsApp, phones and most editors refuse to play. Preferring
+    avc1/mp4a avoids that at the source.
+    """
     q = (quality or "best").lower()
     if q in ("1080", "1080p"):
-        h = 1080
+        cap = "[height<=1080]"
     elif q in ("720", "720p"):
-        h = 720
+        cap = "[height<=720]"
     else:
-        return "bv*+ba/b"
-    return (f"bv*[height<={h}]+ba/b[height<={h}]/b")
+        cap = ""
+    return (
+        f"bv*[vcodec^=avc1]{cap}+ba[acodec^=mp4a]/"
+        f"bv*[vcodec^=avc1]{cap}+ba/"
+        f"bv*{cap}+ba/b"
+    )
+
+
+def _tool(name: str) -> str:
+    return shutil.which(name) or name
+
+
+def probe_codecs(path: str) -> Dict[str, str]:
+    """Return {'v': vcodec, 'a': acodec} for a media file."""
+    out = {"v": "", "a": ""}
+    try:
+        res = subprocess.run(
+            [_tool("ffprobe"), "-v", "error", "-show_entries",
+             "stream=codec_type,codec_name", "-of", "csv=p=0", path],
+            capture_output=True, text=True, timeout=60,
+            encoding="utf-8", errors="replace",
+        )
+        for line in (res.stdout or "").splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) >= 2:
+                codec, kind = parts[0], parts[1]
+                if kind == "video" and not out["v"]:
+                    out["v"] = codec
+                elif kind == "audio" and not out["a"]:
+                    out["a"] = codec
+    except Exception:
+        pass
+    return out
+
+
+def ensure_compatible(path: str, verbose: bool = True) -> bool:
+    """Transcode to H.264 + AAC if the codecs aren't broadly playable.
+
+    Returns True when the file was re-encoded. H.264/mp4 + AAC is what WhatsApp,
+    CapCut, Premiere and every phone expect.
+    """
+    codecs = probe_codecs(path)
+    if codecs["v"] in ("h264", "hevc"):
+        return False
+    tmp = path + ".compat.mp4"
+    try:
+        subprocess.run(
+            [_tool("ffmpeg"), "-y", "-loglevel", "error", "-i", path,
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+             "-movflags", "+faststart", tmp],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        os.replace(tmp, path)
+        if verbose:
+            print(f"[downloader] re-encoded {os.path.basename(path)} "
+                  f"{codecs['v']}->h264 for compatibility", flush=True)
+        return True
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 def _final_path(ydl, info: Dict) -> Optional[str]:
@@ -235,7 +306,8 @@ def _final_path(ydl, info: Dict) -> Optional[str]:
 # --------------------------------------------------------------------------- #
 
 def _download_one(job_id: str, url: str, dest: Path, quality: str,
-                  playlist_limit: int, index: int, total: int) -> List[Dict]:
+                  playlist_limit: int, index: int, total: int,
+                  whatsapp_safe: bool = True) -> List[Dict]:
     import yt_dlp
 
     results: List[Dict] = []
@@ -296,6 +368,13 @@ def _download_one(job_id: str, url: str, dest: Path, quality: str,
         path = _final_path(ydl, e)
         if not path:
             continue
+        # Guarantee a broadly playable codec (WhatsApp / phones / editors).
+        if whatsapp_safe:
+            try:
+                if ensure_compatible(path):
+                    update_job(job_id, log_line=f"  re-encoded {os.path.basename(path)} to H.264")
+            except Exception as ex:  # noqa: BLE001
+                print(f"[downloader] compat re-encode failed: {ex}", flush=True)
         size = os.path.getsize(path) if os.path.exists(path) else 0
         results.append({
             "url": url,
@@ -333,7 +412,8 @@ def _run_job(job_id: str) -> None:
                        log_line=f"Fetching: {url[:100]}")
             try:
                 got = _download_one(job_id, url, dest, quality,
-                                    playlist_limit if mode == "bulk" else 0, i, total)
+                                    playlist_limit if mode == "bulk" else 0, i, total,
+                                    whatsapp_safe=bool(cfg.get("whatsapp_safe", True)))
                 all_results.extend(got)
                 update_job(job_id, results=all_results,
                            log_line=f"  -> {len(got)} file(s) saved.")

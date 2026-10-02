@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.7.2  
+> **Document Version:** 2.7.3  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -355,6 +355,8 @@ shorts_pipeline/
 │       └── voiceover.py         # Edge-TTS synthesizer, concat filter & loudness normalisation
 ├── static/
 │   └── index.html               # Dark glassmorphism web dashboard UI
+├── tools/
+│   └── make_compatible.py       # Bulk-convert footage to H.264/AAC (WhatsApp/editors)
 ├── tests/
 │   ├── selftest_reframe.py      # Camera / tracker / scene / TRACK+WIDE render tests
 │   ├── selftest_classifier.py   # Content-aware layout classifier tests
@@ -438,9 +440,18 @@ shorts_pipeline/
 * **Cause:** `subprocess(..., text=True)` decoded the child's output with the Windows **locale** codec, which chokes on UTF-8 bytes in media metadata (titles, tags).
 * **Fix (2.7.2):** every captured subprocess call now passes `encoding="utf-8", errors="replace"`.
 
+### 8.10. A Downloaded Clip Won't Upload to WhatsApp / Editors
+* **Symptom:** Windows labels the file "MPEG 4 Movie", but WhatsApp (or CapCut/Premiere) refuses it.
+* **Cause:** the **container** is MP4 but the **video codec is VP9** (or AV1). Instagram/TikTok serve VP9 DASH streams, and yt-dlp will merge them into an `.mp4`; `merge_output_format` only sets the container, never the codec. WhatsApp only accepts H.264 / H.265.
+* **Fix (2.7.3):**
+  * The Downloader now **prefers `avc1` (H.264) + `mp4a` (AAC)** in the format selector.
+  * A **WhatsApp-safe** toggle (default on) re-encodes anything still non-H.264/AAC to `libx264 + aac`, `yuv420p`, `+faststart`.
+  * Existing footage can be fixed in bulk: `python tools/make_compatible.py "C:\Users\Kaan\Desktop\JUPITER_MATERIALS\Memes"` (the whole materials root if no path is given).
+
 ---
 
 ## 9. Version History
+* **2.7.3** — **WhatsApp/editor compatibility**: the Downloader now prefers H.264 (`avc1`) + AAC at the source and, with the new *WhatsApp-safe* toggle (default on), re-encodes anything still VP9/AV1 to `libx264 + aac / yuv420p / +faststart`. Adds `tools/make_compatible.py` to fix existing footage in bulk (52 Instagram clips converted).
 * **2.7.2** — Robustness pass after the crash: jobs left running by a dead process are now marked *Interrupted* on startup (no more ghost jobs stuck at a percentage); the harmless `WinError 10054` seek tracebacks are filtered out of `data/server.log`; and every captured subprocess call uses `encoding="utf-8", errors="replace"` (fixes `UnicodeDecodeError: 'charmap' codec` when ffprobe/ffmpeg returns non-ASCII media metadata).
 * **2.7.1** — **Fix random server crashes** (`0xc0000409` native fast-fail in `ucrtbase.dll`): added a process-wide heavy-job lock so the clipper and collage never run native (MediaPipe/OpenCV/CTranslate2) work concurrently, made the MediaPipe detector shared + lock-serialised instead of per-clip, and added `faulthandler` + `data/server.log` / `data/crash.log` capture.
 * **2.7.0** — **Meme Downloader** tab: paste IG / TikTok / YouTube Shorts links (or a whole profile in bulk mode) and pull full-quality MP4s straight into the material folders, with a target picker, quality cap, duplicate archive, browser UA, per-link error isolation and optional `cookies.txt` upload for Instagram. New `/api/downloader/*` endpoints. Also fixed `GET /api/overlay-media/*` (500 from a dict/str mix-up) so the overlay preview image loads.

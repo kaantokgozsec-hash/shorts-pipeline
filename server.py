@@ -167,6 +167,7 @@ class DownloadJobRequest(BaseModel):
     mode: str = "single"                    # single | bulk (whole profile / reels page)
     playlist_limit: int = 0                 # 0 = unlimited (bulk)
     reels_only: bool = True
+    whatsapp_safe: bool = True              # guarantee H.264 + AAC (WhatsApp/editors)
 
 
 @app.get("/api/fonts")
@@ -566,6 +567,7 @@ def downloader_create_job(req: DownloadJobRequest):
         "quality": req.quality or "best",
         "mode": req.mode or "single",
         "playlist_limit": req.playlist_limit or 0,
+        "whatsapp_safe": req.whatsapp_safe,
     })
     meme_downloader.launch(job["id"])
     return job
