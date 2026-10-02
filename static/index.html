@@ -658,6 +658,10 @@
                 <input type="checkbox" id="dlWhatsappSafe" checked>
                 WhatsApp-safe — convert to H.264 + AAC if the site serves VP9/AV1
               </label>
+              <label class="toggle" style="margin-top:8px;">
+                <input type="checkbox" id="dlForce">
+                Force re-download — ignore the “already downloaded” archive
+              </label>
               <label class="label" style="margin-top:14px;">Custom folder (optional — overrides the select)</label>
               <input type="text" id="dlCustomTarget" class="input" placeholder="C:\Users\Kaan\Desktop\JUPITER_MATERIALS\Memes">
 
@@ -1592,6 +1596,7 @@
         playlist_limit: parseInt(document.getElementById('dlLimit').value, 10) || 0,
         reels_only: document.getElementById('dlReelsOnly').checked,
         whatsapp_safe: document.getElementById('dlWhatsappSafe').checked,
+        force: document.getElementById('dlForce').checked,
       };
       const btn = document.getElementById('dlStartBtn');
       btn.disabled = true; btn.innerText = 'Starting…';

@@ -305,13 +305,41 @@ def _final_path(ydl, info: Dict) -> Optional[str]:
 # Runner
 # --------------------------------------------------------------------------- #
 
+class _Collect:
+    """Capture yt-dlp's messages so we can explain a no-op download."""
+
+    def __init__(self):
+        self.lines = []
+
+    def debug(self, msg):
+        if str(msg).startswith("[debug] "):
+            return
+        self.lines.append(str(msg))
+
+    def info(self, msg):
+        self.lines.append(str(msg))
+
+    def warning(self, msg):
+        self.lines.append("WARN " + str(msg))
+
+    def error(self, msg):
+        self.lines.append("ERR " + str(msg))
+
+    def skipped_by_archive(self) -> bool:
+        return any("already been recorded in the archive" in l for l in self.lines)
+
+    def errors(self):
+        return [l[4:].strip() for l in self.lines if l.startswith("ERR ")]
+
+
 def _download_one(job_id: str, url: str, dest: Path, quality: str,
                   playlist_limit: int, index: int, total: int,
-                  whatsapp_safe: bool = True) -> List[Dict]:
+                  whatsapp_safe: bool = True, force: bool = False) -> Dict:
     import yt_dlp
 
     results: List[Dict] = []
     state = {"pct": 0}
+    logger = _Collect()
 
     def hook(d):
         if d.get("status") == "downloading":
@@ -337,9 +365,9 @@ def _download_one(job_id: str, url: str, dest: Path, quality: str,
         "retries": 3,
         "fragment_retries": 3,
         "socket_timeout": 30,
-        "download_archive": str(ARCHIVE_FILE),
         "progress_hooks": [hook],
         "overwrites": False,
+        "logger": logger,
         "postprocessors": [{"key": "FFmpegMetadata"}],
         # Many hosts (and yt-dlp's generic extractor) 403 a default request.
         "http_headers": {
@@ -349,6 +377,9 @@ def _download_one(job_id: str, url: str, dest: Path, quality: str,
             "Accept-Language": "en-US,en;q=0.9",
         },
     }
+    # "Force re-download" ignores the dedupe archive for this run.
+    if not force:
+        opts["download_archive"] = str(ARCHIVE_FILE)
     if playlist_limit and playlist_limit > 0:
         opts["playlistend"] = playlist_limit
     if COOKIES_FILE.is_file():
@@ -366,7 +397,7 @@ def _download_one(job_id: str, url: str, dest: Path, quality: str,
 
     for e in entries:
         path = _final_path(ydl, e)
-        if not path:
+        if not path or not os.path.isfile(path):
             continue
         # Guarantee a broadly playable codec (WhatsApp / phones / editors).
         if whatsapp_safe:
@@ -383,7 +414,8 @@ def _download_one(job_id: str, url: str, dest: Path, quality: str,
             "title": e.get("title") or os.path.basename(path),
             "size": size,
         })
-    return results
+    return {"results": results, "skipped": logger.skipped_by_archive(),
+            "errors": logger.errors()}
 
 
 def _run_job(job_id: str) -> None:
@@ -406,26 +438,45 @@ def _run_job(job_id: str) -> None:
                    log_line=f"Target: {dest}")
 
         all_results: List[Dict] = []
+        skipped_any = False
+        errors: List[str] = []
         total = len(urls)
         for i, url in enumerate(urls, 1):
             update_job(job_id, current_stage=f"[{i}/{total}] {url[:70]}",
                        log_line=f"Fetching: {url[:100]}")
             try:
-                got = _download_one(job_id, url, dest, quality,
+                res = _download_one(job_id, url, dest, quality,
                                     playlist_limit if mode == "bulk" else 0, i, total,
-                                    whatsapp_safe=bool(cfg.get("whatsapp_safe", True)))
+                                    whatsapp_safe=bool(cfg.get("whatsapp_safe", True)),
+                                    force=bool(cfg.get("force", False)))
+                got = res["results"]
                 all_results.extend(got)
-                update_job(job_id, results=all_results,
-                           log_line=f"  -> {len(got)} file(s) saved.")
+                skipped_any = skipped_any or res["skipped"]
+                errors.extend(res["errors"])
+                if res["skipped"] and not got:
+                    update_job(job_id, log_line="  already downloaded before - skipped.")
+                else:
+                    update_job(job_id, results=all_results,
+                               log_line=f"  -> {len(got)} file(s) saved.")
             except Exception as e:  # noqa: BLE001
                 # One bad link (private / login-walled) must not kill the batch.
+                errors.append(str(e))
                 update_job(job_id, log_line=f"  ! failed: {str(e)[:160]}")
 
+        # Nothing saved is NOT always a failure: yt-dlp skips anything already
+        # recorded in the download archive, so re-pasting a link you already
+        # have is a legitimate no-op.
         if not all_results:
-            raise RuntimeError(
-                "Nothing downloaded. Instagram/TikTok often need cookies - "
-                "upload a cookies.txt in the Downloader tab and retry."
-            )
+            if skipped_any:
+                update_job(
+                    job_id, status="completed", progress=100,
+                    current_stage="Nothing new - already downloaded "
+                                  "(tick Force re-download to fetch again).",
+                    log_line="All links already in the archive; nothing to do.",
+                )
+                return
+            msg = errors[-1] if errors else "Nothing downloaded (cookies / unsupported link?)."
+            raise RuntimeError(msg)
 
         update_job(job_id, status="completed", progress=100,
                    current_stage=f"Done - {len(all_results)} file(s) saved to {dest.name}.",

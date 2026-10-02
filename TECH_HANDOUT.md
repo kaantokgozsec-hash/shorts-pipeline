@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.7.3  
+> **Document Version:** 2.7.4  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -448,9 +448,15 @@ shorts_pipeline/
   * A **WhatsApp-safe** toggle (default on) re-encodes anything still non-H.264/AAC to `libx264 + aac`, `yuv420p`, `+faststart`.
   * Existing footage can be fixed in bulk: `python tools/make_compatible.py "C:\Users\Kaan\Desktop\JUPITER_MATERIALS\Memes"` (the whole materials root if no path is given).
 
+### 8.11. "The Downloader Doesn't Work" — Nothing Downloaded
+* **Symptom:** a download job fails instantly with *"Nothing downloaded"*, even for a link that worked before.
+* **Cause:** yt-dlp keeps a **dedupe archive** (`data/meme_download_archive.txt`). Re-pasting a link you already fetched is skipped by design, which previously made the job report failure — even though the file may have been downloaded (or since deleted) earlier.
+* **Fix (2.7.4):** a no-op download is now reported as **completed** — *"Nothing new - already downloaded (tick Force re-download to fetch again)."* — with a new **Force re-download** toggle in the Downloader that ignores the archive for that job. Genuine failures show yt-dlp's real error text instead of a generic message.
+
 ---
 
 ## 9. Version History
+* **2.7.4** — Downloader fix: a link that yt-dlp skips via its dedupe archive is no longer reported as a failure — it completes with *"Nothing new - already downloaded"*, and a new **Force re-download** toggle ignores the archive. Genuine failures now surface yt-dlp's real error text. Also skips counting files that don't exist on disk.
 * **2.7.3** — **WhatsApp/editor compatibility**: the Downloader now prefers H.264 (`avc1`) + AAC at the source and, with the new *WhatsApp-safe* toggle (default on), re-encodes anything still VP9/AV1 to `libx264 + aac / yuv420p / +faststart`. Adds `tools/make_compatible.py` to fix existing footage in bulk (52 Instagram clips converted).
 * **2.7.2** — Robustness pass after the crash: jobs left running by a dead process are now marked *Interrupted* on startup (no more ghost jobs stuck at a percentage); the harmless `WinError 10054` seek tracebacks are filtered out of `data/server.log`; and every captured subprocess call uses `encoding="utf-8", errors="replace"` (fixes `UnicodeDecodeError: 'charmap' codec` when ffprobe/ffmpeg returns non-ASCII media metadata).
 * **2.7.1** — **Fix random server crashes** (`0xc0000409` native fast-fail in `ucrtbase.dll`): added a process-wide heavy-job lock so the clipper and collage never run native (MediaPipe/OpenCV/CTranslate2) work concurrently, made the MediaPipe detector shared + lock-serialised instead of per-clip, and added `faulthandler` + `data/server.log` / `data/crash.log` capture.
