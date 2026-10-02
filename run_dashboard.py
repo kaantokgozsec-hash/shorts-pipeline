@@ -59,6 +59,52 @@ class _Tee:
         return getattr(self._stream, name)
 
 
+def _quiet_asyncio() -> None:
+    """Stop the harmless 'connection reset' tracebacks from flooding the log.
+
+    Every HTML5 video seek aborts the previous response; on the Windows Proactor
+    loop that logs a full ConnectionResetError traceback each time. It is benign
+    (documented in the handout) and was drowning out the useful lines.
+    """
+    import asyncio
+
+    def handler(loop, context):
+        exc = context.get("exception")
+        if isinstance(exc, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+            return
+        loop.default_exception_handler(context)
+
+    try:
+        base = type(asyncio.get_event_loop_policy())
+
+        class _QuietPolicy(base):  # type: ignore[misc, valid-type]
+            def new_event_loop(self):
+                loop = super().new_event_loop()
+                loop.set_exception_handler(handler)
+                return loop
+
+        asyncio.set_event_loop_policy(_QuietPolicy())
+    except Exception:
+        pass
+
+    # Belt and braces: asyncio logs those callbacks through the 'asyncio'
+    # logger, so filter them there too (this works regardless of how the
+    # event loop was created).
+    import logging
+
+    class _DropReset(logging.Filter):
+        def filter(self, record):
+            try:
+                msg = record.getMessage()
+            except Exception:
+                return True
+            if "ConnectionResetError" in msg or "_call_connection_lost" in msg:
+                return False
+            return True
+
+    logging.getLogger("asyncio").addFilter(_DropReset())
+
+
 def _setup_logging() -> None:
     """Capture crashes and unhandled exceptions to data/*.log.
 
@@ -111,6 +157,7 @@ def _listening_pids(port: int):
              f"(Get-NetTCPConnection -LocalPort {port} -State Listen "
              f"-ErrorAction SilentlyContinue).OwningProcess"],
             capture_output=True, text=True, timeout=20,
+            encoding="utf-8", errors="replace",
         )
         for tok in (out.stdout or "").split():
             if tok.isdigit():
@@ -123,7 +170,8 @@ def _listening_pids(port: int):
     # Fallback: parse netstat but match the LOCAL address + wildcard remote
     # (0.0.0.0:0). This avoids the localised state word entirely.
     try:
-        out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, timeout=20)
+        out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, timeout=20,
+                             encoding="utf-8", errors="replace")
         local_v4 = f"{HOST}:{port}"
         local_v6 = f"[::1]:{port}"
         for line in (out.stdout or "").splitlines():
@@ -175,6 +223,7 @@ def _open_browser():
 
 def main():
     _setup_logging()
+    _quiet_asyncio()
     print("=" * 70)
     print("  AUTONOMOUS SHORTS STUDIO")
     print(f"  Starting local dashboard server at http://{HOST}:{PORT}")

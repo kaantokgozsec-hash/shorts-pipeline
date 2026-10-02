@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.7.1  
+> **Document Version:** 2.7.2  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -400,6 +400,7 @@ shorts_pipeline/
 ### 8.2. Socket Connection Reset (`WinError 10054`)
 * **Symptom:** `ConnectionResetError: [WinError 10054] An existing connection was forcibly closed by the remote host` in console logs.
 * **Explanation:** This is standard browser behavior when a user scrubs through an HTML5 video player or switches preview clips before the previous segment finishes buffering. The ASGI server logs the broken pipe gracefully; the pipeline worker thread is unaffected.
+* **Noise:** from 2.7.2 these are filtered out of `data/server.log` (they used to produce a full traceback per video seek and drown the useful lines).
 
 ### 8.3. LLM Connection Error 402 (Insufficient Funds)
 * **Symptom:** `OpenCode Error 402: Insufficient Account Funds`.
@@ -427,9 +428,20 @@ shorts_pipeline/
   * `reframe.py` — the MediaPipe BlazeFace graph is **created once and reused**, with every `detect()` call serialised by a lock, instead of building and closing a new native graph per clip.
   * `run_dashboard.py` — `faulthandler` (all threads) plus a stdout/stderr tee now write `data/crash.log` and `data/server.log`, so any future crash is captured on disk even if the console window closes.
 
+### 8.8. A Job Is Stuck at Some Percentage Forever
+* **Symptom:** the dashboard shows a job "processing" at, say, 27% and it never moves.
+* **Cause:** the worker thread ran inside the previous server process and died with it (crash or restart). Jobs are persisted, but threads are not.
+* **Fix (2.7.2):** on every startup the server now **marks any `processing`/`queued` job from the dead process as `failed` - "Interrupted…"**, so the UI never hangs on a ghost job. Just re-run it. (The log shows `[startup] marked N interrupted ... job(s) as failed`.)
+
+### 8.9. `UnicodeDecodeError: 'charmap' codec` in a Worker
+* **Symptom:** a collage/overlay job fails, or a stray traceback mentions `cp1254` / `charmap` while reading ffprobe/ffmpeg output.
+* **Cause:** `subprocess(..., text=True)` decoded the child's output with the Windows **locale** codec, which chokes on UTF-8 bytes in media metadata (titles, tags).
+* **Fix (2.7.2):** every captured subprocess call now passes `encoding="utf-8", errors="replace"`.
+
 ---
 
 ## 9. Version History
+* **2.7.2** — Robustness pass after the crash: jobs left running by a dead process are now marked *Interrupted* on startup (no more ghost jobs stuck at a percentage); the harmless `WinError 10054` seek tracebacks are filtered out of `data/server.log`; and every captured subprocess call uses `encoding="utf-8", errors="replace"` (fixes `UnicodeDecodeError: 'charmap' codec` when ffprobe/ffmpeg returns non-ASCII media metadata).
 * **2.7.1** — **Fix random server crashes** (`0xc0000409` native fast-fail in `ucrtbase.dll`): added a process-wide heavy-job lock so the clipper and collage never run native (MediaPipe/OpenCV/CTranslate2) work concurrently, made the MediaPipe detector shared + lock-serialised instead of per-clip, and added `faulthandler` + `data/server.log` / `data/crash.log` capture.
 * **2.7.0** — **Meme Downloader** tab: paste IG / TikTok / YouTube Shorts links (or a whole profile in bulk mode) and pull full-quality MP4s straight into the material folders, with a target picker, quality cap, duplicate archive, browser UA, per-link error isolation and optional `cookies.txt` upload for Instagram. New `/api/downloader/*` endpoints. Also fixed `GET /api/overlay-media/*` (500 from a dict/str mix-up) so the overlay preview image loads.
 * **2.6.0** — **Fixed screen overlay**: composite an image (e.g. a cockroach PNG) onto the finished frame *after* reframing, so it stays perfectly still on the glass while the video pans/zooms. Normalized placement (resolution-proof), size/rotation/opacity sliders, click-to-place WYSIWYG preview, image picker + upload. Applied to every new clip and collage; new `/api/overlays`, `/api/upload-overlay`, `/api/overlay-media/*` endpoints. Overlay tab added.

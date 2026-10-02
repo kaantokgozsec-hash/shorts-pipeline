@@ -101,6 +101,7 @@ def probe_video_size(path: str) -> tuple:
             ["ffprobe", "-v", "error", "-select_streams", "v:0",
              "-show_entries", "stream=width,height", "-of", "csv=p=0", path],
             capture_output=True, text=True, timeout=60, check=True,
+            encoding="utf-8", errors="replace",
         )
         w, h = out.stdout.strip().split(",")[:2]
         return int(w), int(h)

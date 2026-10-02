@@ -162,6 +162,27 @@ def delete_job(job_id: str) -> bool:
     return False
 
 
+def recover_orphan_jobs() -> int:
+    """Mark download jobs left running by a dead process as interrupted."""
+    init_storage()
+    changed = 0
+    with _lock:
+        jobs = load_jobs()
+        for j in jobs:
+            if j.get("status") in ("processing", "queued"):
+                j["status"] = "failed"
+                j["error"] = "Interrupted: the server stopped while this job was running."
+                j["current_stage"] = "Interrupted - the server stopped. Re-run this job."
+                j.setdefault("logs", []).append(
+                    f"[{time.strftime('%H:%M:%S')}] Interrupted by a server restart."
+                )
+                j["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                changed += 1
+        if changed:
+            JOBS_FILE.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+    return changed
+
+
 # --------------------------------------------------------------------------- #
 # URL helpers
 # --------------------------------------------------------------------------- #

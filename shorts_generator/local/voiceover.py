@@ -88,7 +88,8 @@ def get_media_duration(file_path: str) -> float:
         "-of", "default=noprint_wrappers=1:nokey=1",
         file_path,
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, check=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, check=True,
+                         encoding="utf-8", errors="replace")
     return float(res.stdout.strip())
 
 

@@ -109,6 +109,17 @@ def startup():
     data_manager.load_settings()
     collage_jobs.init_storage()
     meme_downloader.init_storage()
+    # Worker threads don't survive a restart: anything still "processing"
+    # was killed with the previous process and would hang the UI forever.
+    for name, fn in (("clipper", data_manager.recover_orphan_jobs),
+                     ("collage", collage_jobs.recover_orphan_jobs),
+                     ("download", meme_downloader.recover_orphan_jobs)):
+        try:
+            n = fn()
+            if n:
+                print(f"[startup] marked {n} interrupted {name} job(s) as failed", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"[startup] {name} recovery failed: {e}", flush=True)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -231,6 +242,7 @@ def get_system_status():
             capture_output=True,
             text=True,
             check=True,
+            encoding="utf-8", errors="replace",
         )
         out = res.stdout.strip()
         if out:

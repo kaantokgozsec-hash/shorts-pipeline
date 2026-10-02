@@ -68,6 +68,7 @@ def probe_media(path: str) -> Dict:
             [_ffprobe(), "-v", "error", "-print_format", "json",
              "-show_format", "-show_streams", path],
             capture_output=True, text=True, timeout=60,
+            encoding="utf-8", errors="replace",
         )
         data = json.loads(out.stdout or "{}")
         info["duration"] = float(data.get("format", {}).get("duration") or 0.0)
@@ -148,6 +149,7 @@ def detect_content_crop(path: str, sample_seconds: float = 3.0) -> Optional[str]
             ["ffmpeg", "-nostdin", "-ss", "1", "-t", f"{sample_seconds}", "-i", path,
              "-vf", "cropdetect=limit=24:round=2:reset=0", "-f", "null", "-"],
             capture_output=True, text=True, timeout=120,
+            encoding="utf-8", errors="replace",
         )
         matches = [ln for ln in (proc.stderr or "").splitlines() if "crop=" in ln]
         if matches:

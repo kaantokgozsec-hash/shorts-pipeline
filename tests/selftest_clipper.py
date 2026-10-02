@@ -23,7 +23,8 @@ def make_landscape(path, seconds=8):
 def has_audio(path):
     res = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "a:0",
                           "-show_entries", "stream=codec_type", "-of", "csv=p=0", path],
-                         capture_output=True, text=True, check=True)
+                         capture_output=True, text=True, check=True,
+                         encoding="utf-8", errors="replace")
     return "audio" in res.stdout
 
 
