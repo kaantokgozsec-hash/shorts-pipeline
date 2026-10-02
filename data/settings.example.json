@@ -11,5 +11,15 @@
   "whisper_device": "cuda",
   "smoothing_factor": 0.08,
   "default_aspect_ratio": "9:16",
-  "default_num_clips": 3
+  "default_num_clips": 3,
+  "default_layout_mode": "auto",
+  "overlay": {
+    "enabled": false,
+    "image": "",
+    "cx": 0.5,
+    "cy": 0.5,
+    "width": 0.3,
+    "rotation": 0,
+    "opacity": 1.0
+  }
 }
