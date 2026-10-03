@@ -81,6 +81,9 @@ def _execute_pipeline_job(job_id: str):
     num_clips = job.get("num_clips", 3)
     aspect_ratio = job.get("aspect_ratio", "9:16")
     bgm_type = job.get("bgm_type", "snowfall_ambient")
+    bgm_volume = float(job.get("bgm_volume", 0.07) or 0.07)
+    bgm_start = float(job.get("bgm_start", 0.0) or 0.0)
+    bgm_fade = float(job.get("bgm_fade", 0.6) or 0.6)
     voice_name = job.get("voice_name", "en-US-AndrewMultilingualNeural")
     layout_mode = job.get("layout_mode", "auto")
     # Caption preset supplies the base style; explicit job fields override it.
@@ -230,6 +233,9 @@ def _execute_pipeline_job(job_id: str):
                 caption_max_words=style["max_words"],
                 caption_margin_v=style["margin_v"],
                 caption_banner_size=style["banner_size"],
+                bgm_volume=bgm_volume,
+                bgm_start=bgm_start,
+                bgm_fade=bgm_fade,
             )
 
             # Fixed screen overlay — composited last so it stays on the glass.

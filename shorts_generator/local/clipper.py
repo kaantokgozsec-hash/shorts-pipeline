@@ -81,6 +81,9 @@ def crop_clip_local(
     caption_max_words: int = 4,
     caption_margin_v: int = 360,
     caption_banner_size: int = 54,
+    bgm_volume: float = 0.07,
+    bgm_start: float = 0.0,
+    bgm_fade: float = 0.6,
 ) -> str:
     """Cut, MediaPipe reframe, burn kinetic subtitles, mix subtle BGM, and prepend hyped hook intro card."""
     cut_path = out_path + ".cut.mp4"
@@ -123,10 +126,13 @@ def crop_clip_local(
             max_words=caption_max_words,
         )
 
-        # Step 4: Layer Subtle Background Music (-24dB, lo-fi / snowfall ambient)
-        print(f"[clip] Layering subtle background music ({bgm_type})...", flush=True)
+        # Step 4: Layer Background Music (volume / start offset / fades)
+        print(f"[clip] Layering background music ({bgm_type}) at {bgm_volume:.0%} from {bgm_start:.1f}s...", flush=True)
         from .voiceover import create_hook_intro_card, mix_background_music, prepend_hook_to_video
-        mix_background_music(subbed_path, bgm_path, bgm_type=bgm_type, volume=0.07)
+        mix_background_music(
+            subbed_path, bgm_path,
+            bgm_type=bgm_type, volume=bgm_volume, start=bgm_start, fade=bgm_fade,
+        )
 
         # Step 5: Fast Hyped Viral Hook Pre-Roll Card (Zero audio clash, zero mouth mismatch)
         staged = staged_path

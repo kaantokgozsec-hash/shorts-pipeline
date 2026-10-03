@@ -237,8 +237,16 @@ def mix_background_music(
     out_path: str,
     bgm_type: str = "snowfall_ambient",
     volume: float = 0.07,
+    start: float = 0.0,
+    fade: float = 0.6,
 ) -> str:
-    """Layers subtle background audio under the video at low volume (-24dB)."""
+    """Layers background music under the video.
+
+    ``volume`` is a linear gain (0.07 = -23 dB, the subtle default).
+    ``start``  seeks into the track first, so the music can open on a phrase
+    instead of a hard cut (and loop from that point).
+    ``fade``   applies a short fade-in/out so the track never pops.
+    """
     # If user selected none/no audio, skip mixing
     if not bgm_type or bgm_type.strip().lower() in ("none", "off", "no"):
         if video_path != out_path:
@@ -277,15 +285,33 @@ def mix_background_music(
             return out_path
 
     try:
-        # Loop music and mix softly with video audio
+        vol = max(0.0, min(2.0, float(volume)))
+        seek = max(0.0, float(start or 0.0))
+        fade = max(0.0, min(3.0, float(fade or 0.0)))
+
+        # Fade AFTER the loop, otherwise the fade would repeat every loop.
+        stages = [f"volume={vol:.4f}", "aloop=loop=-1:size=2e+09"]
+        if fade > 0.05:
+            stages.append(f"afade=t=in:st=0:d={fade:.3f}")
+            try:
+                dur = get_media_duration(video_path)
+            except Exception:
+                dur = 0.0
+            if dur > fade * 2:
+                stages.append(f"afade=t=out:st={max(0.0, dur - fade):.3f}:d={fade:.3f}")
+
         filter_str = (
-            f"[1:a]volume={volume},aloop=loop=-1:size=2e+09[bgm];"
+            f"[1:a]{','.join(stages)}[bgm];"
             f"[0:a][bgm]amix=inputs=2:duration=first:dropout_transition=0[aout]"
         )
 
         cmd = [
             ffmpeg, "-y", "-loglevel", "error",
             "-i", video_path,
+        ]
+        if seek > 0.05:
+            cmd += ["-ss", f"{seek:.3f}"]
+        cmd += [
             "-i", str(bgm_file),
             "-filter_complex", filter_str,
             "-map", "0:v:0",

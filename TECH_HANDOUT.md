@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.7.4  
+> **Document Version:** 2.8.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -153,7 +153,7 @@ To convert 16:9 widescreen into 9:16 vertical shorts without letterboxing, the e
   [1:a:0]aformat=sample_rates=48000:channel_layouts=stereo[a1];
   [v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]
   ```
-* **BGM Ducking Engine:** Background audio (`assets/bgm/`) is mixed at $-24\text{dB}$ ($0.07$ volume) under dialogue, with loop continuation (`aloop=loop=-1:size=2e+09`) and clean fade-out at clip conclusion.
+* **BGM Ducking Engine:** Background audio (`assets/bgm/`) is mixed under dialogue with `aloop=loop=-1:size=2e+09`. The operator controls the **volume** (linear gain, default `0.07` ≈ −23 dB), a **start offset** (seek into the track so it opens on a phrase rather than a hard cut), and a **fade in/out** (`0.6 s`, applied *after* the loop so it never repeats) — which is what stops the music from popping. All three are settable in the Create tab with an in-UI **preview player** that seeks to the chosen start at the chosen volume.
 * **Social Loudness Normalization (`normalize_loudness`):** The finished clip's audio is normalised to **−14 LUFS / −1.5 dBTP** (video stream-copied, audio re-encoded) so TikTok / Reels / Shorts do not turn it down relative to competing clips.
 
 ### 3.7. Upload Kit & Posting Metadata (`highlights.py`, `pipeline_runner.py`)
@@ -286,7 +286,8 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
 * `DELETE /api/jobs/{job_id}`: Removes job record and cached state.
 
 ### 5.3. BGM Management & Media Streaming
-* `GET /api/bgm-tracks`: Scans `assets/bgm/` and returns available audio tracks, friendly titles, and file sizes.
+* `GET /api/bgm-tracks`: Scans `assets/bgm/` and returns available audio tracks with title, size and **duration**.
+* `GET /api/bgm-media/{filename}`: Streams a BGM track (HTTP 206 range) for the in-UI preview player.
 * `POST /api/upload-bgm`: Accepts `multipart/form-data` audio file (`.mp3`, `.wav`, `.m4a`) and saves it to `assets/bgm/`.
 * `POST /api/open-bgm-folder`: Opens `assets/bgm/` directly in Windows File Explorer.
 * `POST /api/open-folder`: Opens `output/` directly in Windows File Explorer.
@@ -362,6 +363,7 @@ shorts_pipeline/
 │   ├── selftest_classifier.py   # Content-aware layout classifier tests
 │   ├── selftest_collage.py      # Collage planning / build / mute tests
 │   ├── selftest_downloader.py   # Meme downloader URL/target/job-store tests
+│   ├── selftest_bgm.py          # BGM library + volume/start/fade mix tests
 │   ├── selftest_overlay.py      # Overlay geometry + compositing tests
 │   ├── selftest_clipper.py      # Full cut→reframe→captions→audio end-to-end test
 │   └── selftest_captions_highlights.py # Caption, snapping, re-rank, loudness tests
@@ -456,6 +458,7 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **2.8.0** — **Background-music controls in the Create tab**: a volume slider (default 7%), a **Starts at** offset (bounded by the track's real duration) so the music opens on a phrase instead of a hard cut, an automatic fade in/out applied *after* the loop so it never pops, and an **in-UI preview player** that seeks to the chosen start at the chosen volume. `/api/bgm-tracks` now returns durations and `/api/bgm-media/*` streams a track (HTTP 206) for the preview.
 * **2.7.4** — Downloader fix: a link that yt-dlp skips via its dedupe archive is no longer reported as a failure — it completes with *"Nothing new - already downloaded"*, and a new **Force re-download** toggle ignores the archive. Genuine failures now surface yt-dlp's real error text. Also skips counting files that don't exist on disk.
 * **2.7.3** — **WhatsApp/editor compatibility**: the Downloader now prefers H.264 (`avc1`) + AAC at the source and, with the new *WhatsApp-safe* toggle (default on), re-encodes anything still VP9/AV1 to `libx264 + aac / yuv420p / +faststart`. Adds `tools/make_compatible.py` to fix existing footage in bulk (52 Instagram clips converted).
 * **2.7.2** — Robustness pass after the crash: jobs left running by a dead process are now marked *Interrupted* on startup (no more ghost jobs stuck at a percentage); the harmless `WinError 10054` seek tracebacks are filtered out of `data/server.log`; and every captured subprocess call uses `encoding="utf-8", errors="replace"` (fixes `UnicodeDecodeError: 'charmap' codec` when ffprobe/ffmpeg returns non-ASCII media metadata).

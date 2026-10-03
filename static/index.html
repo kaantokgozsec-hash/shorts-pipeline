@@ -420,11 +420,30 @@
             <div class="card-body">
               <label class="label">Background music</label>
               <div class="row" style="align-items:flex-start;">
-                <select id="bgmInput" class="select" style="flex:1;"></select>
+                <select id="bgmInput" class="select" style="flex:1;" onchange="onBgmChange()"></select>
                 <button type="button" class="btn btn-sm" onclick="openBgmFolder()">Open folder</button>
                 <label class="btn btn-sm" style="cursor:pointer;">Upload
                   <input type="file" id="bgmFileInput" accept=".mp3,.wav,.m4a,.aac,.ogg" style="display:none" onchange="uploadBgmFile(this)">
                 </label>
+              </div>
+
+              <div id="bgmControls" style="margin-top:14px;">
+                <div class="row">
+                  <div class="col">
+                    <label class="label">Music volume <span id="bgmVolumeValue" class="kbd">7%</span></label>
+                    <input type="range" id="bgmVolume" min="0" max="60" step="1" value="7" oninput="onBgmVolume(this.value)">
+                  </div>
+                  <div class="col">
+                    <label class="label">Starts at <span id="bgmStartValue" class="kbd">0.0s</span></label>
+                    <input type="range" id="bgmStart" min="0" max="60" step="0.5" value="0" oninput="onBgmStart(this.value)">
+                  </div>
+                </div>
+                <div class="hint">Drag <strong>Starts at</strong> to open the music on a phrase instead of a hard cut. A short fade in/out is applied automatically, so it never pops.</div>
+                <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-sm" id="bgmPreviewBtn" onclick="toggleBgmPreview()">&#9654; Preview music</button>
+                  <span class="hint" style="margin:0;">Plays from the chosen start at the chosen volume — exactly what the render uses.</span>
+                </div>
+                <audio id="bgmAudio" style="display:none;"></audio>
               </div>
             </div>
           </div>
@@ -1162,7 +1181,71 @@
           sel.appendChild(o);
         });
         if (cur === 'snowfall_ambient') sel.value = 'snowfall_ambient';
+        BGM_TRACKS = tracks;
+        onBgmChange();
       } catch (e) { console.error('loadBgmTracks', e); }
+    }
+
+    /* ---------- BGM volume / start / live preview ---------- */
+    let BGM_TRACKS = [];
+
+    function _bgmTrack(id) {
+      return BGM_TRACKS.find(t => t.id === (id || document.getElementById('bgmInput').value)) || null;
+    }
+
+    function onBgmChange() {
+      const track = _bgmTrack();
+      const isNone = !track || track.id === 'none' || !track.filename;
+      const controls = document.getElementById('bgmControls');
+      const startSlider = document.getElementById('bgmStart');
+      const dur = track && track.duration ? track.duration : 60;
+
+      startSlider.max = String(Math.max(1, Math.floor(dur)));
+      if (parseFloat(startSlider.value) > dur) startSlider.value = '0';
+      onBgmStart(startSlider.value);
+      onBgmVolume(document.getElementById('bgmVolume').value);
+
+      controls.style.opacity = isNone ? '0.45' : '1';
+      document.getElementById('bgmPreviewBtn').disabled = isNone;
+      if (isNone) stopBgmPreview();
+    }
+
+    function onBgmVolume(v) {
+      const pct = parseInt(v, 10);
+      document.getElementById('bgmVolumeValue').innerText = pct + '%';
+      const audio = document.getElementById('bgmAudio');
+      if (audio) audio.volume = Math.min(1, pct / 100);
+    }
+
+    function onBgmStart(v) {
+      document.getElementById('bgmStartValue').innerText = parseFloat(v).toFixed(1) + 's';
+      const audio = document.getElementById('bgmAudio');
+      if (audio && audio.src && !audio.paused) {
+        try { audio.currentTime = parseFloat(v); } catch (e) { /* ignore */ }
+      }
+    }
+
+    function stopBgmPreview() {
+      const audio = document.getElementById('bgmAudio');
+      if (audio) { try { audio.pause(); } catch (e) { /* ignore */ } }
+      const btn = document.getElementById('bgmPreviewBtn');
+      if (btn) btn.innerHTML = '&#9654; Preview music';
+    }
+
+    function toggleBgmPreview() {
+      const audio = document.getElementById('bgmAudio');
+      const btn = document.getElementById('bgmPreviewBtn');
+      const track = _bgmTrack();
+      if (!track || !track.filename) { showToast('Pick a music track first', 'bad'); return; }
+
+      if (!audio.paused) { stopBgmPreview(); return; }
+
+      audio.src = '/api/bgm-media/' + encodeURIComponent(track.filename);
+      audio.volume = Math.min(1, (parseInt(document.getElementById('bgmVolume').value, 10) || 0) / 100);
+      try { audio.currentTime = parseFloat(document.getElementById('bgmStart').value) || 0; } catch (e) { /* ignore */ }
+      audio.onended = stopBgmPreview;
+      audio.play().then(() => { btn.innerHTML = '&#9632; Stop preview'; })
+        .catch(e => showToast('Preview failed: ' + e.message, 'bad'));
     }
     async function openBgmFolder() {
       try {
@@ -1197,6 +1280,8 @@
         aspect_ratio: document.getElementById('aspectRatioInput').value,
         font_name: document.getElementById('fontInput').value,
         bgm_type: document.getElementById('bgmInput').value,
+        bgm_volume: (parseInt(document.getElementById('bgmVolume').value, 10) || 0) / 100,
+        bgm_start: parseFloat(document.getElementById('bgmStart').value) || 0,
         voice_name: document.getElementById('voiceInput').value,
         layout_mode: document.getElementById('layoutModeInput').value,
         caption_preset: document.getElementById('presetInput').value,

@@ -95,6 +95,9 @@ class CreateJobRequest(BaseModel):
     aspect_ratio: str = "9:16"
     font_name: Optional[str] = "The Bold Font"
     bgm_type: Optional[str] = "snowfall_ambient"
+    bgm_volume: Optional[float] = 0.07
+    bgm_start: Optional[float] = 0.0
+    bgm_fade: Optional[float] = 0.6
     voice_name: Optional[str] = "en-US-AndrewMultilingualNeural"
     layout_mode: Optional[str] = "auto"
     caption_preset: Optional[str] = "classic"
@@ -388,6 +391,9 @@ def enqueue_job(req: CreateJobRequest):
         aspect_ratio=req.aspect_ratio,
         font_name=req.font_name or "The Bold Font",
         bgm_type=req.bgm_type or "snowfall_ambient",
+        bgm_volume=req.bgm_volume if req.bgm_volume is not None else 0.07,
+        bgm_start=req.bgm_start or 0.0,
+        bgm_fade=req.bgm_fade if req.bgm_fade is not None else 0.6,
         voice_name=req.voice_name or "en-US-AndrewMultilingualNeural",
         layout_mode=req.layout_mode or "auto",
         caption_preset=req.caption_preset or "classic",
@@ -411,6 +417,17 @@ def remove_job(job_id: str):
 def get_bgm_tracks():
     """List all available background music tracks from assets/bgm."""
     return bgm_manager.list_bgm_tracks()
+
+
+@app.get("/api/bgm-media/{filename}")
+def bgm_media(filename: str):
+    """Stream a BGM track for the in-UI preview player."""
+    path = bgm_manager.resolve_bgm_file(filename)
+    if not path or not path.is_file():
+        raise HTTPException(status_code=404, detail="BGM track not found")
+    kind = {".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac",
+            ".ogg": "audio/ogg"}.get(path.suffix.lower(), "audio/mpeg")
+    return FileResponse(path=str(path), media_type=kind, filename=path.name)
 
 
 @app.post("/api/upload-bgm")
