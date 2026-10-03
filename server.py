@@ -87,6 +87,7 @@ class SettingsPayload(BaseModel):
     default_aspect_ratio: Optional[str] = "9:16"
     default_num_clips: Optional[int] = 3
     overlay: Optional[Dict[str, Any]] = None
+    overlays: Optional[List[Dict[str, Any]]] = None
 
 
 class CreateJobRequest(BaseModel):

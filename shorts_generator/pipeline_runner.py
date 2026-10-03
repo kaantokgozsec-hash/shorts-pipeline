@@ -238,15 +238,16 @@ def _execute_pipeline_job(job_id: str):
                 bgm_fade=bgm_fade,
             )
 
-            # Fixed screen overlay — composited last so it stays on the glass.
-            overlay_spec = (settings.get("overlay") or {})
-            if overlay_spec.get("enabled") and overlay_spec.get("image"):
-                try:
-                    from .overlay import apply_overlay_in_place
-                    apply_overlay_in_place(out_path, overlay_spec)
-                    data_manager.update_job(job_id, log_line="Fixed screen overlay applied.")
-                except Exception as e:  # noqa: BLE001
-                    print(f"[pipeline] overlay failed: {e}", flush=True)
+            # Fixed screen overlay(s) - composited last so they stay on the glass.
+            try:
+                from .overlay import apply_overlay_in_place, specs_from_settings
+                overlay_specs = specs_from_settings(settings)
+                if any(s.get("enabled") and s.get("image") for s in overlay_specs):
+                    apply_overlay_in_place(out_path, overlay_specs)
+                    n = sum(1 for s in overlay_specs if s.get("enabled") and s.get("image"))
+                    data_manager.update_job(job_id, log_line=f"Applied {n} fixed screen overlay(s).")
+            except Exception as e:  # noqa: BLE001
+                print(f"[pipeline] overlay failed: {e}", flush=True)
 
             rendered_shorts.append({
                 "index": idx,

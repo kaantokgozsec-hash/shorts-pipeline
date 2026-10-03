@@ -34,7 +34,9 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "smoothing_factor": 0.08,
     "default_aspect_ratio": "9:16",
     "default_num_clips": 3,
-    # Fixed screen overlay ("on the glass"), applied to every finished clip/collage.
+    # Fixed screen overlay(s) ("on the glass"), applied to every finished output.
+    "overlays": [],
+    # Legacy single-overlay slot (still honoured if "overlays" is empty).
     "overlay": {
         "enabled": False,
         "image": "",

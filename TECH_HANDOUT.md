@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.8.0  
+> **Document Version:** 2.9.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -201,10 +201,19 @@ own job store (`data/collage_jobs.json`), own output folder (`output/collage/`).
 * **Output**: 9:16, **60 fps** (or 30), H.264 + AAC, `+faststart`.
 
 ### 3.10. Fixed Screen Overlay (`overlay.py`, Overlay tab)
-A single image (e.g. a cockroach PNG) composited onto the **finished** frame,
-*after* all cropping/reframing, so it never moves with the video — it reads as if
-it were stuck to the viewer's phone glass. Applied to **every** new clip and
-collage when enabled (a global setting in `data/settings.json`).
+One **or more** images (e.g. a cockroach PNG plus a game logo) composited onto the
+**finished** frame, *after* all cropping/reframing, so they never move with the
+video — they read as if stuck to the viewer's phone glass. Applied to **every**
+new clip and collage (a global list in `data/settings.json` under `overlays`).
+
+* **Multiple overlays**: the Overlay tab manages a list — add, remove, enable/disable
+  and edit each independently (own image, position, size, rotation, opacity). The
+  preview shows them all stacked; the render chains one `overlay` per image off a
+  single video decode.
+* **Rotation is computed in Python and passed as explicit `ow`/`oh`.** *(The
+  `rotate` filter's `rotw()`/`roth()` helpers take the **angle** as their argument —
+  passing `rotw(iw)` asked FFmpeg to rotate by `iw` radians, which produced a
+  swapped canvas and cropped/misaligned the image. Fixed in 2.9.0.)*
 
 * **Placement is normalized** (0–1 of the frame) for the image centre and width,
   so it lands identically at any output resolution (9:16 / 4:5 / 1:1). The render
@@ -458,6 +467,7 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **2.9.0** — **Multiple fixed overlays** (e.g. a game logo *and* a viral sticker): the Overlay tab is now a list with add / remove / enable / edit per item, all previewed stacked and chained in a single render pass. **Fixed a real overlay bug**: `rotate=…:ow=rotw(iw):oh=roth(ih)` passed the *image width* as the rotation angle (the helpers take an angle), producing a swapped, cropped canvas — the logo looked fine in the preview but was sliced in the render. The rotated canvas is now computed in Python and passed as explicit `ow`/`oh`. Existing single-overlay settings are auto-migrated to the list.
 * **2.8.0** — **Background-music controls in the Create tab**: a volume slider (default 7%), a **Starts at** offset (bounded by the track's real duration) so the music opens on a phrase instead of a hard cut, an automatic fade in/out applied *after* the loop so it never pops, and an **in-UI preview player** that seeks to the chosen start at the chosen volume. `/api/bgm-tracks` now returns durations and `/api/bgm-media/*` streams a track (HTTP 206) for the preview.
 * **2.7.4** — Downloader fix: a link that yt-dlp skips via its dedupe archive is no longer reported as a failure — it completes with *"Nothing new - already downloaded"*, and a new **Force re-download** toggle ignores the archive. Genuine failures now surface yt-dlp's real error text. Also skips counting files that don't exist on disk.
 * **2.7.3** — **WhatsApp/editor compatibility**: the Downloader now prefers H.264 (`avc1`) + AAC at the source and, with the new *WhatsApp-safe* toggle (default on), re-encodes anything still VP9/AV1 to `libx264 + aac / yuv420p / +faststart`. Adds `tools/make_compatible.py` to fix existing footage in bulk (52 Instagram clips converted).

@@ -133,6 +133,11 @@ def overlay_geometry(spec: Dict, frame_w: int = CANVAS_W, frame_h: int = CANVAS_
 
     Position/size are **normalized** (0..1 of the frame) so the overlay lands in
     the same place regardless of the output resolution (9:16, 4:5, 1:1…).
+
+    The rotated canvas is computed here and passed to FFmpeg as **explicit
+    ow/oh integers**. (The `rotate` filter's `rotw()`/`roth()` helpers take the
+    *angle* as their argument — using `rotw(iw)` asked FFmpeg to rotate by `iw`
+    radians, which produced a garbage canvas and cropped the image.)
     """
     img = resolve_image(spec)
     if not img:
@@ -147,48 +152,106 @@ def overlay_geometry(spec: Dict, frame_w: int = CANVAS_W, frame_h: int = CANVAS_
     deg = float(spec.get("rotation") or 0)
     opacity = _clamp01(spec.get("opacity", 1.0), 1.0)
 
-    width = width_n * frame_w
-    height = width * ih / iw
+    # Match FFmpeg's scale=W:-1 (round to nearest int, aspect preserved).
+    width = _even(width_n * frame_w)
+    height = max(1, int(round(width * ih / float(iw))))
     cx = cx_n * frame_w
     cy = cy_n * frame_h
 
     rw, rh = _rotated_size(width, height, deg)
-    x = round(cx - rw / 2)
-    y = round(cy - rh / 2)
+    rw_i = max(1, int(round(rw)))
+    rh_i = max(1, int(round(rh)))
+    x = int(round(cx - rw_i / 2.0))
+    y = int(round(cy - rh_i / 2.0))
     return {
         "image": img,
-        "width": _even(width),
-        "height": _even(height),
-        "x": int(x),
-        "y": int(y),
+        "width": width,
+        "height": height,
+        "x": x,
+        "y": y,
         "rotation": deg,
         "opacity": opacity,
-        "rotated_w": _even(rw),
-        "rotated_h": _even(rh),
+        "rotated_w": rw_i,
+        "rotated_h": rh_i,
     }
 
 
-def apply_overlay(video_path: str, out_path: str, spec: Dict, verbose: bool = True) -> str:
-    """Composite the overlay onto a finished video (video re-encoded, audio copied)."""
+def specs_from_settings(settings: Dict) -> List[Dict]:
+    """Return the overlay list from a settings dict (new list, or legacy single)."""
+    if not isinstance(settings, dict):
+        return []
+    ov = settings.get("overlays")
+    if isinstance(ov, list) and ov:
+        return [s for s in ov if isinstance(s, dict)]
+    single = settings.get("overlay")
+    if isinstance(single, dict):
+        return [single]
+    return []
+
+
+def _active_specs(spec) -> List[Dict]:
+    """Normalise anything we're handed into a list of usable specs."""
+    if isinstance(spec, list):
+        items = spec
+    elif isinstance(spec, dict) and isinstance(spec.get("overlays"), list):
+        items = spec["overlays"]
+    elif isinstance(spec, dict):
+        items = [spec]
+    else:
+        items = []
+    out = []
+    for s in items:
+        if not isinstance(s, dict):
+            continue
+        if s.get("enabled") is False:
+            continue
+        if not s.get("image"):
+            continue
+        out.append(s)
+    return out
+
+
+def apply_overlay(video_path: str, out_path: str, spec, verbose: bool = True) -> str:
+    """Composite one or more overlays onto a finished video (audio copied).
+
+    ``spec`` may be a single spec dict, a list of specs, or a settings-shaped
+    dict with an ``overlays`` list.
+    """
+    specs = _active_specs(spec)
+    if not specs:
+        raise RuntimeError("overlay: no enabled image resolved")
+
     frame_w, frame_h = probe_video_size(video_path)
-    geo = overlay_geometry(spec, frame_w, frame_h)
-    if not geo:
+    geos = []
+    for s in specs:
+        g = overlay_geometry(s, frame_w, frame_h)
+        if g:
+            geos.append(g)
+    if not geos:
         raise RuntimeError("overlay: no valid image resolved")
 
-    rad = math.radians(geo["rotation"])
-    chain = (
-        f"[1:v]format=rgba,scale={geo['width']}:-1,"
-        f"colorchannelmixer=aa={geo['opacity']:.3f},"
-        f"rotate={rad:.6f}:ow=rotw(iw):oh=roth(ih):c=none[ov];"
-        f"[0:v][ov]overlay={geo['x']}:{geo['y']}:format=auto[v]"
-    )
+    inputs: List[str] = ["-i", video_path]
+    for g in geos:
+        inputs += ["-i", g["image"]]
+
+    parts: List[str] = []
+    prev = "[0:v]"
+    for i, g in enumerate(geos, start=1):
+        rad = math.radians(g["rotation"])
+        parts.append(
+            f"[{i}:v]format=rgba,scale={g['width']}:-1,"
+            f"colorchannelmixer=aa={g['opacity']:.3f},"
+            f"rotate={rad:.6f}:ow={g['rotated_w']}:oh={g['rotated_h']}:c=none[ov{i}]"
+        )
+        nxt = f"[v{i}]"
+        parts.append(f"{prev}[ov{i}]overlay={g['x']}:{g['y']}:format=auto{nxt}")
+        prev = nxt
 
     cmd = [
         "ffmpeg", "-y", "-loglevel", "error",
-        "-i", video_path,
-        "-i", geo["image"],
-        "-filter_complex", chain,
-        "-map", "[v]", "-map", "0:a?",
+        *inputs,
+        "-filter_complex", ";".join(parts),
+        "-map", prev, "-map", "0:a?",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
         "-c:a", "copy",
         "-movflags", "+faststart",
@@ -197,9 +260,10 @@ def apply_overlay(video_path: str, out_path: str, spec: Dict, verbose: bool = Tr
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
     if verbose:
-        print(f"[overlay] {os.path.basename(out_path)} | {Path(geo['image']).name} "
-              f"@ ({geo['x']},{geo['y']}) {geo['width']}px rot={geo['rotation']}deg "
-              f"op={geo['opacity']} frame={frame_w}x{frame_h}", flush=True)
+        names = ", ".join(f"{Path(g['image']).name}@({g['x']},{g['y']})/{g['width']}px"
+                          for g in geos)
+        print(f"[overlay] {os.path.basename(out_path)} | {len(geos)} overlay(s): {names} "
+              f"| frame={frame_w}x{frame_h}", flush=True)
     return out_path
 
 

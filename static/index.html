@@ -766,9 +766,17 @@
         <div>
           <div class="card">
             <div class="card-head">
-              <div class="card-title"><span class="num">1</span> Overlay image</div>
-              <label class="toggle"><input type="checkbox" id="ovEnabled" onchange="onOverlayChange()"> Enabled</label>
+              <div class="card-title"><span class="num">1</span> Overlays</div>
+              <button class="btn btn-sm" onclick="addOverlay()">+ Add overlay</button>
             </div>
+            <div class="card-body">
+              <div id="ovList" style="display:flex;flex-direction:column;gap:8px;"></div>
+              <div class="hint" style="margin-top:10px;">Images come from <code>JUPITER_MATERIALS\PNG</code> and <code>assets/overlays</code>. Each overlay has its own image, position, size, rotation and opacity — add as many as you like (e.g. a corner logo plus a viral sticker).</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><div class="card-title"><span class="num">2</span> Editing <span id="ovActiveName" class="badge badge-banner">—</span></div></div>
             <div class="card-body">
               <label class="label">Image (PNG with transparency)</label>
               <div class="row" style="align-items:flex-start;">
@@ -777,14 +785,7 @@
                   <input type="file" id="ovFile" accept=".png,.webp,.gif,.apng" style="display:none" onchange="uploadOverlay(this)">
                 </label>
               </div>
-              <div class="hint">Read from <code>JUPITER_MATERIALS\PNG</code>; uploads are saved to <code>assets/overlays</code>.</div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-head"><div class="card-title"><span class="num">2</span> Position, size &amp; rotation</div></div>
-            <div class="card-body">
-              <label class="label">Horizontal <span id="ovXVal" class="kbd">50%</span></label>
+              <label class="label" style="margin-top:14px;">Horizontal <span id="ovXVal" class="kbd">50%</span></label>
               <input type="range" id="ovX" min="0" max="1" step="0.005" value="0.5" oninput="onOverlayChange()">
               <label class="label" style="margin-top:12px;">Vertical <span id="ovYVal" class="kbd">50%</span></label>
               <input type="range" id="ovY" min="0" max="1" step="0.005" value="0.5" oninput="onOverlayChange()">
@@ -816,7 +817,7 @@
             <div class="card-body">
               <div class="ov-stage" id="ovStage" onclick="ovPlace(event)">
                 <div class="ov-guides"></div>
-                <img id="ovImg" alt="overlay">
+                <div id="ovImgs"></div>
               </div>
               <div class="hint" style="text-align:center;margin-top:12px;">Click the preview to place the image. It stays fixed on the glass while the video pans or zooms underneath it.</div>
             </div>
@@ -1101,19 +1102,16 @@
         document.getElementById('currentEngineLabel').innerText = (s.deepseek_model || 'deepseek-4.1-flash');
         toggleProviderFields();
 
-        // Fixed screen overlay
-        const ov = s.overlay || {};
-        const g = id => document.getElementById(id);
-        if (g('ovEnabled')) {
-          g('ovEnabled').checked = !!ov.enabled;
-          if (ov.cx !== undefined) g('ovX').value = ov.cx;
-          if (ov.cy !== undefined) g('ovY').value = ov.cy;
-          if (ov.width !== undefined) g('ovSize').value = ov.width;
-          if (ov.rotation !== undefined) g('ovRot').value = ov.rotation;
-          if (ov.opacity !== undefined) g('ovOp').value = ov.opacity;
-          OV_SAVED_IMAGE = ov.image || '';
-          if (OV_SAVED_IMAGE) g('ovImage').value = OV_SAVED_IMAGE;
-          onOverlayChange();
+        // Fixed screen overlays (list; falls back to the legacy single slot)
+        const ovList = (Array.isArray(s.overlays) && s.overlays.length)
+          ? s.overlays
+          : ((s.overlay && s.overlay.image) ? [s.overlay] : []);
+        if (ovList.length) {
+          OVERLAYS = ovList.map(o => Object.assign({}, OV_DEFAULT, o));
+          OV_ACTIVE = 0;
+          if (document.getElementById('ovList')) {
+            renderOverlayList(); syncOverlayControls(); renderOverlayPreview();
+          }
         }
       } catch (e) { console.error('loadSettings', e); }
     }
@@ -1758,9 +1756,11 @@
       } catch (e) { showToast('Could not open folder', 'bad'); }
     }
 
-    /* ---------- Fixed screen overlay ---------- */
-    let OV_OVERLAYS = [];
-    let OV_SAVED_IMAGE = '';
+    /* ---------- Fixed screen overlays (multiple) ---------- */
+    let OV_OVERLAYS = [];          // available images on disk
+    let OVERLAYS = [];             // configured overlay list
+    let OV_ACTIVE = 0;             // index currently being edited
+    const OV_DEFAULT = { enabled: true, image: '', cx: 0.5, cy: 0.5, width: 0.30, rotation: 0, opacity: 1.0 };
 
     async function loadOverlays() {
       try {
@@ -1768,6 +1768,7 @@
         const d = await res.json();
         OV_OVERLAYS = d.overlays || [];
       } catch (e) { OV_OVERLAYS = []; }
+
       const sel = document.getElementById('ovImage');
       if (sel) {
         const cur = sel.value;
@@ -1781,48 +1782,107 @@
           sel.appendChild(o);
         });
         if (cur && OV_OVERLAYS.some(v => v.name === cur)) sel.value = cur;
-        else if (OV_SAVED_IMAGE && OV_OVERLAYS.some(v => v.name === OV_SAVED_IMAGE)) sel.value = OV_SAVED_IMAGE;
-        else if (OV_OVERLAYS.length) sel.value = OV_OVERLAYS[0].name;
       }
-      onOverlayChange();
+      if (!OVERLAYS.length) {
+        OVERLAYS = [Object.assign({}, OV_DEFAULT, {
+          image: OV_OVERLAYS.length ? OV_OVERLAYS[0].name : '',
+          enabled: false,
+        })];
+        OV_ACTIVE = 0;
+      }
+      renderOverlayList();
+      syncOverlayControls();
+      renderOverlayPreview();
     }
 
-    function overlayPayload() {
+    function _ovActive() {
+      if (!OVERLAYS.length) OVERLAYS.push(Object.assign({}, OV_DEFAULT));
+      OV_ACTIVE = Math.max(0, Math.min(OV_ACTIVE, OVERLAYS.length - 1));
+      return OVERLAYS[OV_ACTIVE];
+    }
+
+    function renderOverlayList() {
+      const box = document.getElementById('ovList');
+      if (!box) return;
+      if (!OVERLAYS.length) { box.innerHTML = '<div class="hint">No overlays yet — click “+ Add overlay”.</div>'; return; }
+      box.innerHTML = OVERLAYS.map((o, i) => `
+        <div class="mat-row" style="gap:8px;align-items:center;border:1px solid ${i === OV_ACTIVE ? 'var(--accent)' : 'var(--border)'};border-radius:8px;padding:8px 10px;">
+          <input type="checkbox" ${o.enabled ? 'checked' : ''} onchange="setOverlayEnabled(${i}, this.checked)">
+          <span class="name" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(o.image || '(no image)')}</span>
+          <button class="btn btn-sm" onclick="selectOverlay(${i})">${i === OV_ACTIVE ? 'editing' : 'edit'}</button>
+          <button class="btn btn-sm" onclick="removeOverlay(${i})">&#10005;</button>
+        </div>`).join('');
+    }
+
+    function addOverlay() {
+      OVERLAYS.push(Object.assign({}, OV_DEFAULT, {
+        image: OV_OVERLAYS.length ? OV_OVERLAYS[0].name : '',
+      }));
+      OV_ACTIVE = OVERLAYS.length - 1;
+      renderOverlayList(); syncOverlayControls(); renderOverlayPreview();
+    }
+
+    function removeOverlay(i) {
+      if (!OVERLAYS.length) return;
+      OVERLAYS.splice(i, 1);
+      OV_ACTIVE = Math.max(0, Math.min(OV_ACTIVE, OVERLAYS.length - 1));
+      renderOverlayList(); syncOverlayControls(); renderOverlayPreview();
+    }
+
+    function selectOverlay(i) {
+      OV_ACTIVE = i;
+      renderOverlayList(); syncOverlayControls(); renderOverlayPreview();
+    }
+
+    function setOverlayEnabled(i, on) {
+      OVERLAYS[i].enabled = !!on;
+      renderOverlayList(); renderOverlayPreview();
+    }
+
+    function syncOverlayControls() {
       const g = id => document.getElementById(id);
-      return {
-        enabled: g('ovEnabled').checked,
-        image: g('ovImage').value,
-        cx: parseFloat(g('ovX').value),
-        cy: parseFloat(g('ovY').value),
-        width: parseFloat(g('ovSize').value),
-        rotation: parseFloat(g('ovRot').value),
-        opacity: parseFloat(g('ovOp').value),
-      };
+      const o = _ovActive();
+      const sel = g('ovImage');
+      if (sel && o.image && OV_OVERLAYS.some(v => v.name === o.image)) sel.value = o.image;
+      g('ovX').value = o.cx; g('ovY').value = o.cy;
+      g('ovSize').value = o.width; g('ovRot').value = o.rotation; g('ovOp').value = o.opacity;
+      g('ovActiveName').innerText = `${OV_ACTIVE + 1} of ${OVERLAYS.length}`;
     }
 
     function onOverlayChange() {
       const g = id => document.getElementById(id);
-      const p = overlayPayload();
-      g('ovXVal').innerText = Math.round(p.cx * 100) + '%';
-      g('ovYVal').innerText = Math.round(p.cy * 100) + '%';
-      g('ovSizeVal').innerText = Math.round(p.width * 100) + '%';
-      g('ovRotVal').innerText = Math.round(p.rotation) + '\u00b0';
-      g('ovOpVal').innerText = Math.round(p.opacity * 100) + '%';
-      g('ovStatusBadge').innerText = p.enabled ? 'on' : 'off';
+      const o = _ovActive();
+      o.image = g('ovImage').value;
+      o.cx = parseFloat(g('ovX').value); o.cy = parseFloat(g('ovY').value);
+      o.width = parseFloat(g('ovSize').value); o.rotation = parseFloat(g('ovRot').value);
+      o.opacity = parseFloat(g('ovOp').value);
 
-      const img = g('ovImg');
-      const meta = OV_OVERLAYS.find(v => v.name === p.image);
-      if (p.enabled && meta) {
-        img.src = '/api/overlay-media/' + encodeURIComponent(meta.name);
-        img.style.display = 'block';
-        img.style.left = (p.cx * 100) + '%';
-        img.style.top = (p.cy * 100) + '%';
-        img.style.width = (p.width * 100) + '%';
-        img.style.opacity = p.opacity;
-        img.style.transform = `translate(-50%,-50%) rotate(${p.rotation}deg)`;
-      } else {
-        img.style.display = 'none';
-      }
+      g('ovXVal').innerText = Math.round(o.cx * 100) + '%';
+      g('ovYVal').innerText = Math.round(o.cy * 100) + '%';
+      g('ovSizeVal').innerText = Math.round(o.width * 100) + '%';
+      g('ovRotVal').innerText = Math.round(o.rotation) + '\u00b0';
+      g('ovOpVal').innerText = Math.round(o.opacity * 100) + '%';
+      const on = OVERLAYS.filter(x => x.enabled && x.image).length;
+      g('ovStatusBadge').innerText = on ? (on + ' on') : 'off';
+
+      renderOverlayList();
+      renderOverlayPreview();
+    }
+
+    function renderOverlayPreview() {
+      const stage = document.getElementById('ovImgs');
+      if (!stage) return;
+      stage.innerHTML = '';
+      OVERLAYS.filter(o => o.enabled && o.image).forEach(o => {
+        const img = document.createElement('img');
+        img.src = '/api/overlay-media/' + encodeURIComponent(o.image);
+        img.style.left = (o.cx * 100) + '%';
+        img.style.top = (o.cy * 100) + '%';
+        img.style.width = (o.width * 100) + '%';
+        img.style.opacity = o.opacity;
+        img.style.transform = `translate(-50%,-50%) rotate(${o.rotation}deg)`;
+        stage.appendChild(img);
+      });
     }
 
     function ovPlace(e) {
@@ -1844,16 +1904,15 @@
     async function uploadOverlay(input) {
       if (!input.files || !input.files.length) return;
       const fd = new FormData(); fd.append('file', input.files[0]);
-      const btn = document.getElementById('ovSaveBtn');
       try {
         showToast('Uploading overlay…');
         const res = await fetch('/api/upload-overlay', { method: 'POST', body: fd });
         if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || 'Upload failed'); }
         const d = await res.json();
         await loadOverlays();
-        document.getElementById('ovImage').value = d.overlay.name;
-        onOverlayChange();
-        showToast('Overlay added — remember to Save', 'ok');
+        OVERLAYS[OV_ACTIVE].image = d.overlay.name;
+        syncOverlayControls(); renderOverlayList(); renderOverlayPreview();
+        showToast('Overlay image added — remember to Save', 'ok');
       } catch (e) { showToast('Upload failed: ' + e.message, 'bad'); }
       finally { input.value = ''; }
     }
@@ -1864,11 +1923,11 @@
       try {
         const res = await fetch('/api/settings', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ overlay: overlayPayload() }),
+          body: JSON.stringify({ overlays: OVERLAYS }),
         });
-        if (res.ok) { showToast('Overlay saved — applies to all new outputs', 'ok'); loadSettings(); }
-        else { showToast('Could not save overlay', 'bad'); }
-      } catch (e) { showToast('Failed to save overlay', 'bad'); }
+        if (res.ok) { showToast('Overlays saved — applies to all new outputs', 'ok'); loadSettings(); }
+        else { showToast('Could not save overlays', 'bad'); }
+      } catch (e) { showToast('Failed to save overlays', 'bad'); }
       finally { btn.disabled = false; btn.innerText = 'Save overlay'; }
     }
 
