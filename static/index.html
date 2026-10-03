@@ -767,7 +767,12 @@
           <div class="card">
             <div class="card-head">
               <div class="card-title"><span class="num">1</span> Overlays</div>
-              <button class="btn btn-sm" onclick="addOverlay()">+ Add overlay</button>
+              <div style="display:flex;gap:8px;">
+                <label class="btn btn-sm" style="cursor:pointer;">&#8682; Add image file
+                  <input type="file" id="ovFile" accept=".png,.webp,.gif,.apng" style="display:none" onchange="uploadOverlay(this)">
+                </label>
+                <button class="btn btn-sm" onclick="addOverlay()">+ Add overlay</button>
+              </div>
             </div>
             <div class="card-body">
               <div id="ovList" style="display:flex;flex-direction:column;gap:8px;"></div>
@@ -778,14 +783,8 @@
           <div class="card">
             <div class="card-head"><div class="card-title"><span class="num">2</span> Editing <span id="ovActiveName" class="badge badge-banner">—</span></div></div>
             <div class="card-body">
-              <label class="label">Image (PNG with transparency)</label>
-              <div class="row" style="align-items:flex-start;">
-                <select id="ovImage" class="select" style="flex:1;" onchange="onOverlayChange()"></select>
-                <label class="btn btn-sm" style="cursor:pointer;">Upload
-                  <input type="file" id="ovFile" accept=".png,.webp,.gif,.apng" style="display:none" onchange="uploadOverlay(this)">
-                </label>
-              </div>
-              <label class="label" style="margin-top:14px;">Horizontal <span id="ovXVal" class="kbd">50%</span></label>
+              <div class="hint" style="margin-bottom:12px;">These sliders act on the overlay selected in the list above (<span id="ovActiveName2" class="kbd">—</span>).</div>
+              <label class="label">Horizontal <span id="ovXVal" class="kbd">50%</span></label>
               <input type="range" id="ovX" min="0" max="1" step="0.005" value="0.5" oninput="onOverlayChange()">
               <label class="label" style="margin-top:12px;">Vertical <span id="ovYVal" class="kbd">50%</span></label>
               <input type="range" id="ovY" min="0" max="1" step="0.005" value="0.5" oninput="onOverlayChange()">
@@ -1769,20 +1768,7 @@
         OV_OVERLAYS = d.overlays || [];
       } catch (e) { OV_OVERLAYS = []; }
 
-      const sel = document.getElementById('ovImage');
-      if (sel) {
-        const cur = sel.value;
-        sel.innerHTML = '';
-        if (!OV_OVERLAYS.length) {
-          const o = document.createElement('option'); o.value = ''; o.innerText = '(no images found)'; sel.appendChild(o);
-        }
-        OV_OVERLAYS.forEach(v => {
-          const o = document.createElement('option');
-          o.value = v.name; o.innerText = `${v.name} · ${v.width}x${v.height}`;
-          sel.appendChild(o);
-        });
-        if (cur && OV_OVERLAYS.some(v => v.name === cur)) sel.value = cur;
-      }
+      // (each overlay row has its own image picker now)
       if (!OVERLAYS.length) {
         OVERLAYS = [Object.assign({}, OV_DEFAULT, {
           image: OV_OVERLAYS.length ? OV_OVERLAYS[0].name : '',
@@ -1801,23 +1787,43 @@
       return OVERLAYS[OV_ACTIVE];
     }
 
+    function _ovOptions(selected) {
+      if (!OV_OVERLAYS.length) return '<option value="">(no images found)</option>';
+      return OV_OVERLAYS.map(v =>
+        `<option value="${escapeHtml(v.name)}" ${v.name === selected ? 'selected' : ''}>${escapeHtml(v.name)} · ${v.width}x${v.height}</option>`
+      ).join('');
+    }
+
     function renderOverlayList() {
       const box = document.getElementById('ovList');
       if (!box) return;
       if (!OVERLAYS.length) { box.innerHTML = '<div class="hint">No overlays yet — click “+ Add overlay”.</div>'; return; }
       box.innerHTML = OVERLAYS.map((o, i) => `
-        <div class="mat-row" style="gap:8px;align-items:center;border:1px solid ${i === OV_ACTIVE ? 'var(--accent)' : 'var(--border)'};border-radius:8px;padding:8px 10px;">
-          <input type="checkbox" ${o.enabled ? 'checked' : ''} onchange="setOverlayEnabled(${i}, this.checked)">
-          <span class="name" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(o.image || '(no image)')}</span>
-          <button class="btn btn-sm" onclick="selectOverlay(${i})">${i === OV_ACTIVE ? 'editing' : 'edit'}</button>
-          <button class="btn btn-sm" onclick="removeOverlay(${i})">&#10005;</button>
+        <div style="border:1px solid ${i === OV_ACTIVE ? 'var(--accent)' : 'var(--border)'};border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="checkbox" ${o.enabled ? 'checked' : ''} onchange="setOverlayEnabled(${i}, this.checked)" title="Show this overlay">
+            <select class="select" style="flex:1;font-size:12px;padding:6px 8px;" onchange="setOverlayImage(${i}, this.value)">
+              ${_ovOptions(o.image)}
+            </select>
+            <button class="btn btn-sm" onclick="selectOverlay(${i})">${i === OV_ACTIVE ? 'editing' : 'edit'}</button>
+            <button class="btn btn-sm" onclick="removeOverlay(${i})" title="Remove">&#10005;</button>
+          </div>
         </div>`).join('');
     }
 
+    function setOverlayImage(i, name) {
+      if (!OVERLAYS[i]) return;
+      OVERLAYS[i].image = name;
+      OVERLAYS[i].enabled = true;
+      renderOverlayList(); renderOverlayPreview();
+    }
+
     function addOverlay() {
-      OVERLAYS.push(Object.assign({}, OV_DEFAULT, {
-        image: OV_OVERLAYS.length ? OV_OVERLAYS[0].name : '',
-      }));
+      // Default a new overlay to an image that isn't used yet, so "Add" doesn't
+      // just clone the previous one.
+      const used = new Set(OVERLAYS.map(o => o.image));
+      const pick = (OV_OVERLAYS.find(v => !used.has(v.name)) || OV_OVERLAYS[0] || { name: '' }).name;
+      OVERLAYS.push(Object.assign({}, OV_DEFAULT, { image: pick }));
       OV_ACTIVE = OVERLAYS.length - 1;
       renderOverlayList(); syncOverlayControls(); renderOverlayPreview();
     }
@@ -1842,17 +1848,17 @@
     function syncOverlayControls() {
       const g = id => document.getElementById(id);
       const o = _ovActive();
-      const sel = g('ovImage');
-      if (sel && o.image && OV_OVERLAYS.some(v => v.name === o.image)) sel.value = o.image;
       g('ovX').value = o.cx; g('ovY').value = o.cy;
       g('ovSize').value = o.width; g('ovRot').value = o.rotation; g('ovOp').value = o.opacity;
-      g('ovActiveName').innerText = `${OV_ACTIVE + 1} of ${OVERLAYS.length}`;
+      const label = `${OV_ACTIVE + 1} of ${OVERLAYS.length}`;
+      g('ovActiveName').innerText = label;
+      const l2 = g('ovActiveName2');
+      if (l2) l2.innerText = label;
     }
 
     function onOverlayChange() {
       const g = id => document.getElementById(id);
       const o = _ovActive();
-      o.image = g('ovImage').value;
       o.cx = parseFloat(g('ovX').value); o.cy = parseFloat(g('ovY').value);
       o.width = parseFloat(g('ovSize').value); o.rotation = parseFloat(g('ovRot').value);
       o.opacity = parseFloat(g('ovOp').value);
@@ -1910,9 +1916,11 @@
         if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || 'Upload failed'); }
         const d = await res.json();
         await loadOverlays();
+        if (!OVERLAYS.length) addOverlay();
         OVERLAYS[OV_ACTIVE].image = d.overlay.name;
+        OVERLAYS[OV_ACTIVE].enabled = true;
         syncOverlayControls(); renderOverlayList(); renderOverlayPreview();
-        showToast('Overlay image added — remember to Save', 'ok');
+        showToast('Image added — pick it in the list above, then Save', 'ok');
       } catch (e) { showToast('Upload failed: ' + e.message, 'bad'); }
       finally { input.value = ''; }
     }
