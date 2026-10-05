@@ -108,6 +108,20 @@ def _quiet_asyncio() -> None:
     logging.getLogger("asyncio").addFilter(_DropReset())
 
 
+def _sync_handoff() -> None:
+    """Refresh the Desktop copy of AGENT_HANDOFF.md (best-effort, never fatal)."""
+    try:
+        import importlib.util
+
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "sync_handoff.py")
+        spec = importlib.util.spec_from_file_location("sync_handoff", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)  # type: ignore[union-attr]
+        mod.sync(verbose=False)
+    except Exception:
+        pass
+
+
 def _setup_logging() -> None:
     """Capture crashes and unhandled exceptions to data/*.log.
 
@@ -230,6 +244,7 @@ def main():
     args = parser.parse_args()
     _setup_logging()
     _quiet_asyncio()
+    _sync_handoff()
     print("=" * 70)
     print("  AUTONOMOUS SHORTS STUDIO")
     print(f"  Starting local dashboard server at http://{HOST}:{PORT}")

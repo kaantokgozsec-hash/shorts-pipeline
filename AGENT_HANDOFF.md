@@ -16,6 +16,15 @@ Paste this:
 
 Then state the task. The repo is the source of truth — the doc tells you where to look.
 
+**A findable copy also sits on the Desktop:** `C:\Users\Kaan\Desktop\shorts_pipeline_HANDOFF.md`.
+It is refreshed automatically on every dashboard launch by `tools/sync_handoff.py`
+(also runnable by hand). The **repo copy is canonical**; edit that one.
+
+**Launching the dashboard is non-destructive.** `python run_dashboard.py` detects an
+already-running Studio and just opens it (it does not kill it). To load code changes:
+`python run_dashboard.py --restart` — and even then it refuses to restart while jobs are
+`queued`/`processing`/`cancelling`, so nothing in flight is lost.
+
 ---
 
 ## 2. What this project is
@@ -64,6 +73,7 @@ shorts_pipeline/
 │     └─ mediapipe_cropper.py  Thin compatibility shim over reframe.py
 ├─ static/                   index.html + app.js + studio.js + studio.css + motion-tab.js
 ├─ tools/make_compatible.py  Bulk-convert footage to H.264/AAC (WhatsApp/editors)
+├─ tools/sync_handoff.py     Mirror AGENT_HANDOFF.md to the Desktop (runs on every launch)
 └─ tests/                    selftest_*.py + test_studio_reliability.py + test_studio_ui.cjs
 ```
 
