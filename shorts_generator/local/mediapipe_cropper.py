@@ -26,6 +26,7 @@ from .reframe import (
     build_trajectory,
     delivery_size,
     ensure_model_exists,
+    fit_vertical,
     parse_ratio,
     reframe_vertical,
 )
@@ -37,6 +38,7 @@ _ensure_model_exists = ensure_model_exists
 __all__ = [
     "cut_subclip",
     "crop_vertical_mediapipe",
+    "fit_vertical",
     "render_reframe_segment",
     "_ensure_model_exists",
     "parse_ratio",

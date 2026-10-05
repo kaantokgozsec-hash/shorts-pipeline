@@ -110,7 +110,7 @@ class StudioTests(unittest.TestCase):
         path = self.root / "original.mp4"
         path.write_bytes(b"original video")
         job = data_manager.create_job("video.mp4", 4, "9:16", bgm_volume=0, bgm_fade=0,
-                                      punch_in=False, smoothing_factor=0.2)
+                                      punch_in=False, smoothing_factor=0.2, direct_clip=True)
         data_manager.update_job(job["id"], status="failed", shorts=[{"filename":path.name}])
         with patch.object(pipeline_runner, "launch_job_in_background"):
             response = self.client.post(f'/api/jobs/{job["id"]}/retry')
@@ -121,6 +121,7 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(new["bgm_fade"], 0)
         self.assertFalse(new["punch_in"])
         self.assertEqual(new["smoothing_factor"], 0.2)
+        self.assertTrue(new["direct_clip"])
         self.assertEqual(path.read_bytes(), b"original video")
         self.assertEqual(data_manager.get_job(job["id"])["status"], "failed")
 
@@ -258,6 +259,55 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(crop.call_args.kwargs["bgm_volume"], 0)
         self.assertEqual(crop.call_args.kwargs["bgm_fade"], 0)
         self.assertFalse(crop.call_args.kwargs["punch_in"])
+        self.assertEqual(data_manager.get_job(job["id"])["status"], "completed")
+
+    def test_direct_highlight_covers_the_whole_transcript(self):
+        from shorts_generator import highlights as hl
+        transcript = {"duration": 12.5,
+                      "segments": [{"start": 0, "end": 12.5, "text": "Stop doing this one thing."}]}
+
+        def fake_llm(prompt):
+            self.assertIn("ALREADY cut", prompt)
+            return json.dumps({"hook_sentence": "Stop doing this one thing.",
+                               "voiceover_hook": "Stop doing this now",
+                               "headline_banner": "STOP THIS",
+                               "title": "The one thing to stop",
+                               "description": "Why it matters.",
+                               "hashtags": ["habits", "#Focus"]})
+
+        highlight = hl.build_direct_highlight(transcript, fake_llm)
+        self.assertEqual((highlight["start_time"], highlight["end_time"]), (0.0, 12.5))
+        self.assertEqual(highlight["score"], 100)
+        self.assertEqual(highlight["headline_banner"], "STOP THIS")
+        self.assertEqual(highlight["upload_title"], "The one thing to stop")
+        self.assertEqual(highlight["hashtags"], ["habits", "Focus"])
+        # A broken model must never break the render.
+        fallback = hl.build_direct_highlight(transcript, lambda prompt: "not json")
+        self.assertEqual(fallback["title"], "Stop doing this one thing.")
+        self.assertEqual(fallback["upload_title"], "Stop doing this one thing.")
+        self.assertEqual(fallback["end_time"], 12.5)
+
+    def test_direct_job_skips_ai_picks_and_reframe(self):
+        job = data_manager.create_job("clip.mp4", 3, "9:16", direct_clip=True, voice_name="none")
+
+        def render(**options):
+            Path(options["out_path"]).write_bytes(b"rendered")
+
+        transcript = {"duration": 10, "segments": [{"start": 0, "end": 10, "text": "hello"}]}
+        with patch.object(pipeline_runner, "download_youtube_local", return_value="source.mp4"), \
+             patch.object(pipeline_runner, "transcribe_local", return_value=transcript), \
+             patch.object(pipeline_runner, "get_highlights") as ranking, \
+             patch.object(pipeline_runner, "build_upload_kit") as kit, \
+             patch.object(pipeline_runner, "build_direct_highlight",
+                          return_value={"start_time": 0., "end_time": 10., "title": "clip", "score": 100}) as direct_build, \
+             patch.object(clipper, "crop_clip_local", side_effect=render) as crop:
+            pipeline_runner._execute_pipeline_job(job["id"])
+        ranking.assert_not_called()
+        kit.assert_not_called()
+        direct_build.assert_called_once()
+        self.assertTrue(crop.call_args.kwargs["direct"])
+        self.assertEqual(crop.call_args.kwargs["start_time"], 0.0)
+        self.assertEqual(crop.call_args.kwargs["end_time"], 10.0)
         self.assertEqual(data_manager.get_job(job["id"])["status"], "completed")
 
     def test_launcher_reuses_studio_and_protects_active_jobs(self):

@@ -82,6 +82,23 @@ Respond ONLY with valid JSON:
 {{"kits":[{{"index":int,"title":"string","description":"string","hashtags":["string"]}}]}}"""
 
 
+DIRECT_KIT_PROMPT = """You are a YouTube/TikTok growth strategist. The transcript below is ONE complete short clip that the creator has ALREADY cut. Do not pick moments or change the timing - present this single clip.
+
+Rules:
+- "hook_sentence": quote the single most curiosity-inducing sentence actually spoken in the clip.
+- "voiceover_hook": a 4-7 word urgent spoken teaser for the first second (empty string if nothing fits).
+- "headline_banner": a 2-4 word bold sticker for the top of the frame.
+- "title": <= 60 characters, curiosity-driven, front-load the hook. No clickbait lies, no ALL CAPS, at most one emoji.
+- "description": 1-2 short sentences plus 3-5 relevant hashtags. Mention the topic concretely.
+- "hashtags": 5-8 lowercase tags without the # symbol, mixing broad and niche.
+
+Transcript:
+{transcript}
+
+Respond ONLY with valid JSON:
+{{"hook_sentence":"string","voiceover_hook":"string","headline_banner":"string","title":"string","description":"string","hashtags":["string"]}}"""
+
+
 CHUNK_SIZE_SECONDS = 1200       # 20-min chunks for long videos
 LONG_VIDEO_THRESHOLD = 1800     # chunk videos longer than 30 min
 CHUNK_OVERLAP_SECONDS = 60
@@ -458,6 +475,59 @@ def build_upload_kit(highlights: List[Dict], llm_fn: LLMFn) -> List[Dict]:
         for h in highlights:
             _defaults(h)
     return highlights
+
+
+def build_direct_highlight(transcript: Dict, llm_fn: Optional[LLMFn] = None) -> Dict:
+    """One synthetic highlight covering the whole source ("direct clip" mode).
+
+    The creator already cut the clip, so nothing is picked or re-timed: the
+    highlight spans 0 s to the full duration. A single best-effort LLM pass
+    writes the hook, banner and posting kit; on any failure the transcript's
+    opening line is used and the render still proceeds (no API dependency).
+    """
+    duration = _coerce_float(transcript.get("duration"), default=0.0)
+    if duration <= 0:
+        segments = transcript.get("segments") or []
+        duration = _coerce_float(segments[-1].get("end"), default=0.0) if segments else 0.0
+
+    opening = next((str(s.get("text", "")).strip() for s in transcript.get("segments", [])
+                    if str(s.get("text", "")).strip()), "")
+    title = opening[:60] or "Direct clip"
+    highlight = {
+        "title": title,
+        "start_time": 0.0,
+        "end_time": round(max(duration, 0.1), 2),
+        "score": 100,
+        "hook_sentence": "",
+        "voiceover_hook": "",
+        "headline_banner": "",
+        "virality_reason": "Direct clip - source used as-is (no crop, no AI picking).",
+        "upload_title": title,
+        "upload_description": "",
+        "hashtags": [],
+        "hashtags_text": "",
+    }
+    if llm_fn is None or duration <= 0:
+        return highlight
+
+    try:
+        raw = llm_fn(DIRECT_KIT_PROMPT.format(transcript=build_transcript_text(transcript)))
+        data = _parse_json_loose(raw)
+        highlight["hook_sentence"] = str(data.get("hook_sentence") or "").strip()
+        highlight["voiceover_hook"] = str(data.get("voiceover_hook") or "").strip()
+        highlight["headline_banner"] = str(data.get("headline_banner") or "").strip()
+        if str(data.get("title") or "").strip():
+            highlight["upload_title"] = str(data["title"]).strip()
+        highlight["upload_description"] = str(data.get("description") or "").strip()
+        tags = data.get("hashtags") or []
+        if isinstance(tags, str):
+            tags = [t for t in re.split(r"[,\s]+", tags) if t]
+        tags = [str(t).lstrip("#").strip() for t in tags if str(t).strip()][:8]
+        highlight["hashtags"] = tags
+        highlight["hashtags_text"] = " ".join("#" + t for t in tags)
+    except Exception as e:  # noqa: BLE001
+        print(f"[highlights] direct-clip kit failed ({e}); using transcript defaults.", flush=True)
+    return highlight
 
 
 def get_highlights(

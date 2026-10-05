@@ -7,6 +7,7 @@ data/jobs.json
 data/collage_jobs.json
 data/download_jobs.json
 data/motion_jobs.json
+data/analysis_cache/
 data/cookies.txt
 data/meme_download_archive.txt
 data/server.log

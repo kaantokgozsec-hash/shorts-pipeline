@@ -115,6 +115,7 @@ class CreateJobRequest(BaseModel):
     punch_in: bool = True
     smoothing_factor: Optional[float] = Field(default=None, ge=0.02, le=0.3)
     force_analysis: bool = False
+    direct_clip: bool = False
 
 
 @app.on_event("startup")
@@ -518,6 +519,7 @@ def enqueue_job(req: CreateJobRequest):
         punch_in=req.punch_in,
         smoothing_factor=req.smoothing_factor,
         force_analysis=req.force_analysis,
+        direct_clip=req.direct_clip,
     )
     pipeline_runner.launch_job_in_background(job["id"])
     return job

@@ -21,6 +21,14 @@ def make_landscape(path, seconds=8):
                    check=True)
 
 
+def make_vertical(path, seconds=6):
+    subprocess.run([FF, "-y", "-loglevel", "error",
+                    "-f", "lavfi", "-i", f"testsrc=size=720x1280:rate=30:duration={seconds}",
+                    "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path],
+                   check=True)
+
+
 def has_audio(path):
     res = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "a:0",
                           "-show_entries", "stream=codec_type", "-of", "csv=p=0", path],
@@ -85,6 +93,42 @@ def main():
     assert has_audio(out), "final clip has no audio"
     assert n > 0
     print(f"clipper end-to-end OK ({w}x{h}, {n} frames, audio present, {os.path.getsize(out):,} bytes)")
+
+    # --- Direct clip mode: the whole file is fitted with no analysis and no crop. ---
+    class ExplodingDetector:
+        def __init__(self, *args, **kwargs):
+            raise AssertionError("direct mode must not run face analysis")
+
+        def detect(self, frame):
+            raise AssertionError("direct mode must not run face detection")
+
+        def close(self):
+            pass
+
+    rf.FaceDetector = ExplodingDetector
+    vertical_src = os.path.join(TMP, "vertical.mp4")
+    make_vertical(vertical_src, seconds=6)
+    direct_out = os.path.join(TMP, "short_direct.mp4")
+    crop_clip_local(
+        source_path=vertical_src,
+        start_time=0.0,
+        end_time=6.0,
+        aspect_ratio="9:16",
+        out_path=direct_out,
+        transcript=transcript,
+        voiceover_hook="",
+        headline_banner="",
+        bgm_type="none",
+        font_name="The Bold Font",
+        voice_name="none",
+        direct=True,
+    )
+
+    assert os.path.exists(direct_out) and os.path.getsize(direct_out) > 10000, "no direct output"
+    w, h, fps, n = rf.probe_video(direct_out)
+    assert (w, h) == (1080, 1920), (w, h)
+    assert has_audio(direct_out), "direct clip has no audio"
+    print(f"direct clip OK ({w}x{h}, audio present, {os.path.getsize(direct_out):,} bytes, no analysis)")
 
 
 if __name__ == "__main__":

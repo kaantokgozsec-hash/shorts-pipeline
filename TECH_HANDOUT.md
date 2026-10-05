@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 3.1.0  
+> **Document Version:** 3.2.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -247,6 +247,28 @@ the same `yt-dlp` the pipeline already ships. Own job store (`data/download_jobs
 * **Any folder**: targets are every subfolder of the materials root, plus a custom
   absolute path field.
 
+### 3.12. Direct Clip Mode (already-cut sources)
+A Create-tab option for footage the creator has **already cut** (e.g. a finished
+vertical short). Ticking **Direct clip** in the Source card sets `direct_clip` on
+the job:
+
+* **No AI moment picking** — the whole file becomes exactly one short (0 s to the
+  file's duration). The highlight ranking, dedupe and boundary-snapping stages are
+  skipped entirely; the LLM is still asked once, best-effort, for the hook,
+  headline banner and posting kit (title / description / hashtags). If the model
+  is unavailable the render proceeds with the transcript's opening line and empty
+  metadata.
+* **No crop, no analysis** — `reframe.fit_vertical` scales the entire frame to the
+  delivery canvas over a blurred bed (the WIDE treatment) without MediaPipe, shot
+  detection, a camera or `analyze()`. An already-vertical source fills the frame;
+  a landscape source keeps every pixel.
+* **The rest of the process is unchanged** — kinetic captions, BGM mix, hook intro
+  card, social loudness normalisation (−14 LUFS), fixed overlays and the
+  `.upload.txt` / `.upload.json` sidecars all still run.
+* Stage 2 of the render observes the flag (`crop_clip_local(..., direct=True)`);
+  the API field defaults to `false`, so existing jobs and retries behave exactly
+  as before.
+
 ---
 
 ## 4. YouTube Shorts Music Copyright & 60-Second Policy
@@ -289,7 +311,8 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
     "aspect_ratio": "9:16",
     "font_name": "The Bold Font",
     "bgm_type": "snowfall_ambient",
-    "voice_name": "en-US-AndrewMultilingualNeural"
+    "voice_name": "en-US-AndrewMultilingualNeural",
+    "direct_clip": false
   }
   ```
 * `DELETE /api/jobs/{job_id}`: Removes job record and cached state.
@@ -467,6 +490,11 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **3.2.0** - **Direct clip mode for already-cut sources.**
+  * New Create-tab toggle **Direct clip — my file is already cut (no AI picks, no crop)** and `direct_clip` job field.
+  * The whole file becomes one short: highlight ranking/dedupe/snapping are skipped; the LLM only writes the hook + posting kit (best effort, no API dependency).
+  * `reframe.fit_vertical` fits the entire frame without MediaPipe/shot detection/camera; captions, BGM, hook card, loudness, overlays and sidecars are unchanged.
+  * Retries copy the flag; existing jobs default to `false` and behave exactly as before. Regression coverage added (28 tests + a direct-mode clipper self-test that proves no face analysis runs).
 * **3.1.0** - **HyperFrames engine switch.**
   * **HyperFrames tab** (`motion_studio.py`, `static/motion-tab.js`): the Motion tab now drives HeyGen HyperFrames (config in `data/motion_config.json`, coordinator port 8762, native Studio preview port 8763). Uses `/api/motion/status`, `/api/motion/start` and `/api/motion/import`. The native timeline and local Codex direction panel share `composition/index.html`. The workspace header's **Export to Library** action renders a snapshot, persists completion, then imports the MP4 and Steam posting kit. `data/motion_jobs.json` is runtime state and git-ignored. Remotion is retained only as an archive of prior output.
 * **3.0.0** - **Studio reliability + Motion Studio release.**

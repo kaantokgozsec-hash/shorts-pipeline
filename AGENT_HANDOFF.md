@@ -4,7 +4,7 @@
 > Autonomous Shorts Studio without re-deriving it. Pair it with `TECH_HANDOUT.md`
 > (architecture + API) and `IMPROVEMENTS.md` (roadmap).
 >
-> **Last updated:** 2026-10-05 · **Version:** 3.1.0
+> **Last updated:** 2026-10-06 · **Version:** 3.2.0
 
 ---
 
@@ -66,7 +66,7 @@ shorts_pipeline/
 │  ├─ pipeline_runner.py     Clipper job runner (gated by MediaQueue/HEAVY_LOCK)
 │  └─ local/
 │     ├─ reframe.py          ★ Scene-aware virtual camera: shot detection, TRACK/GENERAL/WIDE, punch-ins
-│     ├─ clipper.py          Per-clip staging: cut → reframe → captions → BGM → intro → loudnorm
+│     ├─ clipper.py          Per-clip staging: cut → reframe/direct-fit → captions → BGM → intro → loudnorm
 │     ├─ subtitles.py        Kinetic karaoke captions (ASS)
 │     ├─ voiceover.py        Edge-TTS hook card, BGM mix (volume/start/fade), loudnorm
 │     ├─ transcriber.py      faster-whisper + .srt + .words.json cache
@@ -202,6 +202,7 @@ Server health: `GET /api/system` → `code_stale` must be `false` after a restar
 ## 9. Release history (tags, all pushed to the private GitHub repo)
 
 ```
+v3.2.0  Direct clip mode: already-cut file → one short, no AI picks, no crop (captions/BGM/hook/overlays stay)
 v3.1.0  HyperFrames engine: native timeline + Codex chat, Export to Library (replaces Remotion)
 v3.0.0  Motion Studio tab, atomic storage, analysis cache, MediaQueue, UI refactor
 v2.9.1  Overlay UI: per-row image picker + Add image file
@@ -216,4 +217,4 @@ v2.6.0  Fixed screen overlay
 v2.5.x  Collage tool (split-screen, split slider, randomize), presets
 ```
 
-**Restore point:** `git reset --hard v3.1.0` (settings/jobs in `data/` are untracked and survive).
+**Restore point:** `git reset --hard v3.2.0` (settings/jobs in `data/` are untracked and survive).

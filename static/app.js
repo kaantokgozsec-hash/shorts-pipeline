@@ -170,9 +170,23 @@ function onCapSizeInput(v) {
   document.getElementById('capSizeValue').innerText = v + 'px';
   onStyleChange();
 }
+function onDirectClipChange() {
+  const input = document.getElementById('directClipInput');
+  const direct = !!(input && input.checked);
+  for (const id of ['numClipsInput','forceAnalysisInput','layoutModeInput','smoothingRange','punchInInput']) {
+    const el = document.getElementById(id);
+    if (el) el.disabled = direct;
+  }
+  const hint = document.getElementById('directClipHint');
+  if (hint) hint.innerText = direct
+    ? 'Direct clip is on: the whole file becomes one short. No AI moment picking and no reframing — captions, music, hook and overlays still apply.'
+    : 'Tick this when your file is already the short you want: the whole file becomes one short with no AI moment picking and no crop. Captions, music, hook and overlays still apply.';
+  onStyleChange(true);
+}
 function onStyleChange(immediate) {
   const badge = document.getElementById('previewBadge');
-  const mode = document.getElementById('layoutModeInput').value;
+  const direct = !!document.getElementById('directClipInput')?.checked;
+  const mode = direct ? 'direct' : document.getElementById('layoutModeInput').value;
   badge.innerText = mode;
   const hints = {
     auto: 'Auto studies each shot locally and picks the right treatment: a talking head gets a tracked face crop; animation, screen-share, graphics and action footage keep the whole frame so nothing important is cut off.',
@@ -180,6 +194,7 @@ function onStyleChange(immediate) {
     wide: 'The whole 16:9 frame is shown at full width over a blurred bed. Nothing is cropped away.',
     general: 'The frame is enlarged and centred over a blurred bed — good for two-person panels.',
     center: 'A fixed centred 9:16 crop with no tracking at all.',
+    direct: 'Direct clip: the whole file is kept as one short — no AI moment picking and no crop. The whole frame is fitted (blurred bed if the source is not already the target shape).',
   };
   document.getElementById('layoutHint').innerText = hints[mode] || hints.auto;
   const aw = document.getElementById('activeWordInput');
@@ -203,7 +218,7 @@ async function renderPreview() {
     headline_banner: document.getElementById('bannerTextInput').value,
     caption_text: document.getElementById('sampleTextInput').value || 'your captions look like this',
     active_word: parseInt(document.getElementById('activeWordInput').value, 10) || 0,
-    layout_mode: document.getElementById('layoutModeInput').value,
+    layout_mode: document.getElementById('directClipInput')?.checked ? 'wide' : document.getElementById('layoutModeInput').value,
     aspect_ratio: document.getElementById('aspectRatioInput').value,
     caption_preset: document.getElementById('presetInput').value,
   };
@@ -471,6 +486,7 @@ async function submitClippingJob() {
     layout_mode: document.getElementById('layoutModeInput').value,
     punch_in: document.getElementById('punchInInput').checked,
     force_analysis: document.getElementById('forceAnalysisInput').checked,
+    direct_clip: document.getElementById('directClipInput').checked,
     smoothing_factor: parseFloat(document.getElementById('smoothingRange').value),
     caption_preset: document.getElementById('presetInput').value,
     caption_size: parseInt(document.getElementById('captionSizeInput').value, 10),

@@ -13,7 +13,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from ..config import LOCAL_OUTPUT_DIR, SMOOTHING_FACTOR
-from .mediapipe_cropper import crop_vertical_mediapipe, cut_subclip
+from .mediapipe_cropper import crop_vertical_mediapipe, cut_subclip, fit_vertical
 from .subtitles import apply_kinetic_captions
 
 
@@ -100,8 +100,13 @@ def crop_clip_local(
     bgm_fade: float = 0.6,
     punch_in: Optional[bool] = None,
     smoothing_factor: Optional[float] = None,
+    direct: bool = False,
 ) -> str:
-    """Cut, MediaPipe reframe, burn kinetic subtitles, mix subtle BGM, and prepend hyped hook intro card."""
+    """Cut, reframe, burn kinetic subtitles, mix subtle BGM, and prepend hyped hook intro card.
+
+    ``direct=True`` skips the analysis/reframe stage entirely: the whole frame is
+    fitted without cropping (for sources that are already cut and framed).
+    """
     if os.path.exists(out_path):
         raise FileExistsError(f"Output already exists and was preserved: {out_path}")
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
@@ -116,16 +121,20 @@ def crop_clip_local(
         print(f"[clip] Cutting {start_time:.1f}s to {end_time:.1f}s...", flush=True)
         cut_subclip(source_path, start_time, end_time, cut_path)
 
-        # Step 2: Scene-aware face tracking & 9:16 vertical reframe
-        print(f"[clip] Reframing with scene-aware virtual camera (layout={layout_mode})...", flush=True)
-        crop_vertical_mediapipe(
-            cut_path,
-            reframed_path,
-            aspect_ratio=aspect_ratio,
-            smoothing_factor=smoothing_factor if smoothing_factor is not None else float(os.getenv("SMOOTHING_FACTOR", str(SMOOTHING_FACTOR))),
-            layout_mode=layout_mode,
-            punch_in=punch_in,
-        )
+        # Step 2: Scene-aware face tracking & 9:16 vertical reframe (or direct fit)
+        if direct:
+            print("[clip] Direct clip - fitting the whole frame, no crop, no analysis...", flush=True)
+            fit_vertical(cut_path, reframed_path, aspect_ratio=aspect_ratio)
+        else:
+            print(f"[clip] Reframing with scene-aware virtual camera (layout={layout_mode})...", flush=True)
+            crop_vertical_mediapipe(
+                cut_path,
+                reframed_path,
+                aspect_ratio=aspect_ratio,
+                smoothing_factor=smoothing_factor if smoothing_factor is not None else float(os.getenv("SMOOTHING_FACTOR", str(SMOOTHING_FACTOR))),
+                layout_mode=layout_mode,
+                punch_in=punch_in,
+            )
 
         # Step 3: Kinetic Subtitle Burn-In (Dynamic font, word-level pop & highlight)
         print(f"[clip] Burning viral kinetic subtitles & headline banner ({font_name})...", flush=True)

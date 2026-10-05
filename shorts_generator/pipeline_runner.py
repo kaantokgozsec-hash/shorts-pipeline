@@ -20,7 +20,7 @@ from typing import Dict, List, Optional
 
 from . import analysis_cache, data_manager, presets
 from .concurrency import MEDIA_QUEUE, JobCancelled, check_cancelled
-from .highlights import build_upload_kit, get_highlights
+from .highlights import build_direct_highlight, build_upload_kit, get_highlights
 from .local.downloader import download_youtube_local
 from .local.llm import call_local_llm
 from .local.transcriber import transcribe_local
@@ -88,6 +88,7 @@ def _execute_pipeline_job(job_id: str):
     bgm_fade = float(job.get("bgm_fade") if job.get("bgm_fade") is not None else 0.6)
     voice_name = job.get("voice_name", "en-US-AndrewMultilingualNeural")
     layout_mode = job.get("layout_mode", "auto")
+    direct_clip = bool(job.get("direct_clip"))
     # Caption preset supplies the base style; explicit job fields override it.
     style = presets.resolve_style(job)
     font_name = style["font_name"]
@@ -164,60 +165,78 @@ def _execute_pipeline_job(job_id: str):
         )
 
         check_cancelled(data_manager, job_id)
-        # --- STEP 3: Highlight Scoring ---
+        # --- STEP 3: Highlight Scoring (direct clips skip the AI entirely) ---
         provider = settings.get("llm_provider", "deepseek")
         model_name = settings.get(provider + "_model", provider)
-        data_manager.update_job(
-            job_id,
-            progress=60,
-            stage=f"[3/5] Scoring viral hooks with {provider.upper()} ({model_name})...",
-            log_line=f"Analyzing transcript for viral hooks using {provider}...",
-        )
-
-        analysis_path, highlights_res = analysis_cache.lookup(
-            transcript, num_clips, settings, force=bool(job.get("force_analysis"))
-        )
-        if highlights_res is not None:
-            data_manager.update_job(job_id, log_line="Reusing matching AI picks from cache (no ranking API call).")
-        else:
-            highlights_res = get_highlights(transcript, num_clips=num_clips, llm_fn=call_local_llm)
-        all_highlights: List[Dict] = highlights_res.get("highlights", [])
-        if not all_highlights:
-            raise RuntimeError("LLM highlight scoring returned 0 candidate clips.")
-
-        top = sorted(all_highlights, key=lambda h: int(h.get("score", 0)), reverse=True)[:num_clips]
-
-        check_cancelled(data_manager, job_id)
-        # Best-effort posting kit (title / description / hashtags) for each clip.
-        try:
+        if direct_clip:
             data_manager.update_job(
                 job_id,
-                stage=f"[3/5] Writing upload titles & hashtags with {provider.upper()}...",
+                progress=60,
+                stage="[3/5] Preparing direct clip - using the whole file as one short...",
+                log_line="Direct clip: no AI moment picking and no reframe; captions and audio still apply.",
             )
-            if not all(h.get("upload_title") for h in top):
-                build_upload_kit(top, call_local_llm)
+            # One synthetic highlight spans the entire source. The LLM only writes
+            # the hook + posting kit (best effort), never the timing.
+            top = [build_direct_highlight(transcript, call_local_llm)]
+            data_manager.update_job(
+                job_id,
+                progress=70,
+                log_line=f"Direct clip ready: {top[0].get('end_time', 0):.1f}s, one short, no crop.",
+            )
+        else:
+            data_manager.update_job(
+                job_id,
+                progress=60,
+                stage=f"[3/5] Scoring viral hooks with {provider.upper()} ({model_name})...",
+                log_line=f"Analyzing transcript for viral hooks using {provider}...",
+            )
+
+            analysis_path, highlights_res = analysis_cache.lookup(
+                transcript, num_clips, settings, force=bool(job.get("force_analysis"))
+            )
+            if highlights_res is not None:
+                data_manager.update_job(job_id, log_line="Reusing matching AI picks from cache (no ranking API call).")
             else:
-                data_manager.update_job(job_id, log_line="Reusing cached posting kits (no writing API call).")
-        except Exception as e:  # noqa: BLE001
-            print(f"[pipeline] upload kit failed: {e}", flush=True)
+                highlights_res = get_highlights(transcript, num_clips=num_clips, llm_fn=call_local_llm)
+            all_highlights: List[Dict] = highlights_res.get("highlights", [])
+            if not all_highlights:
+                raise RuntimeError("LLM highlight scoring returned 0 candidate clips.")
 
-        try:
-            analysis_cache.save(analysis_path, all_highlights)
-        except OSError as exc:
-            data_manager.update_job(job_id, log_line=f"Analysis cache unavailable; continuing render: {exc}")
+            top = sorted(all_highlights, key=lambda h: int(h.get("score", 0)), reverse=True)[:num_clips]
 
-        data_manager.update_job(
-            job_id,
-            progress=70,
-            log_line=f"Extracted top {len(top)} viral moments (Highest score: {top[0].get('score', 0)}/100).",
-        )
+            check_cancelled(data_manager, job_id)
+            # Best-effort posting kit (title / description / hashtags) for each clip.
+            try:
+                data_manager.update_job(
+                    job_id,
+                    stage=f"[3/5] Writing upload titles & hashtags with {provider.upper()}...",
+                )
+                if not all(h.get("upload_title") for h in top):
+                    build_upload_kit(top, call_local_llm)
+                else:
+                    data_manager.update_job(job_id, log_line="Reusing cached posting kits (no writing API call).")
+            except Exception as e:  # noqa: BLE001
+                print(f"[pipeline] upload kit failed: {e}", flush=True)
 
-        # --- STEP 4 & 5: MediaPipe Face Centroid Cropping & Subtitles ---
+            try:
+                analysis_cache.save(analysis_path, all_highlights)
+            except OSError as exc:
+                data_manager.update_job(job_id, log_line=f"Analysis cache unavailable; continuing render: {exc}")
+
+            data_manager.update_job(
+                job_id,
+                progress=70,
+                log_line=f"Extracted top {len(top)} viral moments (Highest score: {top[0].get('score', 0)}/100).",
+            )
+
+        # --- STEP 4 & 5: Framing fit & subtitles ---
         data_manager.update_job(
             job_id,
             progress=75,
-            stage="[4/5] MediaPipe BlazeFace tracking & dynamic 9:16 cropping...",
-            log_line="Starting scene-aware framing and caption rendering...",
+            stage=("[4/5] Direct fit (no crop) & kinetic captions..." if direct_clip
+                   else "[4/5] MediaPipe BlazeFace tracking & dynamic 9:16 cropping..."),
+            log_line=("Starting direct fit and caption rendering (no analysis)..."
+                      if direct_clip else "Starting scene-aware framing and caption rendering..."),
         )
 
         # Process each clip with progress updates
@@ -232,7 +251,7 @@ def _execute_pipeline_job(job_id: str):
                 job_id,
                 progress=75 + int((idx / len(top)) * 20),
                 stage=f"[4/5] Rendering Short {idx}/{len(top)}: '{clip_title}'...",
-                log_line=f"Cropping & applying kinetic subtitles for #{idx} ({h.get('start_time'):.1f}s -> {h.get('end_time'):.1f}s)...",
+                log_line=f"{'Fitting' if direct_clip else 'Cropping'} & applying kinetic subtitles for #{idx} ({h.get('start_time'):.1f}s -> {h.get('end_time'):.1f}s)...",
             )
             out_filename = f"{job_id}_short_{idx:02d}.mp4"
             out_path = os.path.join(out_dir, out_filename)
@@ -265,6 +284,7 @@ def _execute_pipeline_job(job_id: str):
                 bgm_fade=bgm_fade,
                 punch_in=job.get("punch_in", True),
                 smoothing_factor=job.get("smoothing_factor"),
+                direct=direct_clip,
             )
 
             # Fixed screen overlay(s) - composited last so they stay on the glass.

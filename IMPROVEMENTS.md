@@ -389,3 +389,23 @@ All 265 pre-existing video/PNG files remained unchanged.
 - **First real export verified end-to-end:** a completed HyperFrames render was
   imported into the Library (`Jupiter_Motion_1791200780263-42f971f7.mp4`) with its
   posting kit. 26 backend regression tests pass.
+
+## Direct clip mode — 6 October 2026
+
+- New **Direct clip** toggle in the Create tab's Source card: upload an MP4 that is
+  already cut and framed and the whole file becomes one short.
+- No AI moment picking (ranking, dedupe and sentence snapping are skipped) and no
+  crop: a new `reframe.fit_vertical` scales the whole frame to the delivery canvas
+  over a blurred bed with no MediaPipe, shot detection or camera pass.
+- The rest of the process is unchanged — captions, BGM, hook intro card, −14 LUFS
+  loudness, fixed overlays and the posting-kit sidecars. A single best-effort LLM
+  call writes the hook/banner/title/description/hashtags; if it fails the clip
+  still renders from the transcript's opening line.
+- Implementation: `direct_clip` in `CreateJobRequest` / `create_job` / job retry,
+  a direct branch in `pipeline_runner` (one synthetic highlight spanning the whole
+  file) and `crop_clip_local(..., direct=True)` using `fit_vertical`.
+- Validation: 28 backend regression tests pass (two new direct-mode tests), the
+  direct clipper self-test renders 1080×1920 with audio while a booby-trapped
+  face detector proves analysis never runs, and all pre-existing selftests
+  (classifier, overlay, BGM, collage, downloader, captions) still pass. The
+  option defaults to off; nothing changes for existing job histories or retries.

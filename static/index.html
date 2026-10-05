@@ -316,6 +316,8 @@
               <input type="text" id="urlInput" class="input" autocomplete="off"
                      placeholder="YouTube URL, or a local path (e.g. C:\Videos\podcast.mp4)">
               <div class="hint">Long-form podcasts, interviews, documentaries and webinars work best.</div>
+              <label class="toggle" style="margin-top:12px;"><input type="checkbox" id="directClipInput" onchange="onDirectClipChange()"> Direct clip — my file is already cut (no AI picks, no crop)</label>
+              <div class="hint" id="directClipHint">Tick this when your file is already the short you want: the whole file becomes one short with no AI moment picking and no crop. Captions, music, hook and overlays still apply.</div>
               <label class="toggle" style="margin-top:12px;"><input type="checkbox" id="forceAnalysisInput"> Request fresh AI picks</label>
               <div class="hint">Re-runs reuse matching rankings and posting kits. Turn this on to ask the model for new picks.</div>
             </div>
@@ -931,6 +933,7 @@
             <li><strong>Blurred background</strong> — group and panel shots.</li>
             <li><strong>Center</strong> — a fixed centred crop, no tracking.</li>
           </ul>
+          <p class="hint"><strong>Direct clip</strong> (Source card) is for footage that is already cut and framed, e.g. a finished vertical short: the whole file is used as one short with no AI moment picking and no crop, while captions, music, hook and overlays still apply.</p>
 
           <h3>3 · Captions, audio, output</h3>
           <p>Word-level captions are chunked by sentence, punctuation and reading speed, then burned with a karaoke highlight. The hook narrator adds a short intro card, background music is mixed low, and the finished audio is normalised to −14 LUFS for social. Each clip is saved to <span class="kbd">output/</span> with a matching <span class="kbd">.upload.txt</span> posting kit.</p>

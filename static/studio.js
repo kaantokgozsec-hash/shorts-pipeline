@@ -257,6 +257,7 @@ function restoreDraft(view) {
       onBgmChange();
       const preset = PRESET_CACHE[document.getElementById('presetInput').value];
       if (preset) document.getElementById('presetHint').textContent = preset.description;
+      if (typeof onDirectClipChange === 'function') onDirectClipChange();
     }
     if (!view || view === 'collage') {
       onCollageModeChange();

@@ -1031,6 +1031,39 @@ def reframe_vertical(in_path: str, out_path: str, aspect_ratio: str = "9:16",
         return _fallback_center_crop(in_path, out_path, ratio)
 
 
+def fit_vertical(in_path: str, out_path: str, aspect_ratio: str = "9:16",
+                 verbose: bool = True) -> str:
+    """No-crop fit for clips that are already framed and cut ("direct clip" mode).
+
+    The whole source frame is scaled to the delivery canvas over a blurred bed —
+    the same treatment as the WIDE layout, but with **no analysis pass, no
+    MediaPipe, no shot detection and no camera**. An already-vertical source
+    therefore fills the frame exactly; a landscape source keeps every pixel.
+    """
+    ratio = parse_ratio(aspect_ratio)
+    try:
+        orig_w, orig_h, _, _ = probe_video(in_path)
+        if orig_w <= 0 or orig_h <= 0:
+            raise RuntimeError("invalid video dimensions")
+        out_w, out_h = delivery_size(orig_w, orig_h, ratio)
+        if verbose:
+            print(f"[direct] fitting whole frame {orig_w}x{orig_h} -> {out_w}x{out_h} (no crop)", flush=True)
+        graph = _general_graph(out_w, out_h, orig_w, orig_h,
+                               content_h=_full_width_height(out_w, orig_w, orig_h))
+        _run([
+            "ffmpeg", "-y", "-loglevel", "error", "-i", in_path,
+            "-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?",
+            "-c:v", "libx264", "-preset", PRESET, "-crf", CRF,
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k",
+            "-movflags", "+faststart", out_path,
+        ])
+    except Exception as e:  # noqa: BLE001
+        print(f"[direct] fit failed ({e}) - scale/pad fallback", flush=True)
+        return _fallback_center_crop(in_path, out_path, ratio, scale_only=True)
+    return out_path
+
+
 def _fallback_center_crop(in_path: str, out_path: str, ratio: float, scale_only: bool = False) -> str:
     orig_w, orig_h, _, _ = probe_video(in_path)
     out_w, out_h = delivery_size(orig_w, orig_h, ratio)
@@ -1051,7 +1084,7 @@ def _fallback_center_crop(in_path: str, out_path: str, ratio: float, scale_only:
 
 
 __all__ = [
-    "reframe_vertical", "analyze", "build_trajectory", "delivery_size",
+    "reframe_vertical", "fit_vertical", "analyze", "build_trajectory", "delivery_size",
     "parse_ratio", "SmoothedCameraman", "SpeakerTracker", "scenes_from_signatures",
     "classify_scenes", "apply_force_layout", "emphasis_times", "zoom_curve",
     "crop_boxes", "audio_envelope", "LAYOUT_MODE", "SCENE_STRATEGIES",
