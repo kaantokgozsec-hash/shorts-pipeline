@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 _lock = threading.RLock()
@@ -31,7 +32,16 @@ def atomic_write_text(path: Path, content: str) -> None:
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        # Windows readers and antivirus scanners can briefly hold the target
+        # without FILE_SHARE_DELETE. Keep the previous file until publication.
+        for attempt in range(6):
+            try:
+                os.replace(tmp, path)
+                break
+            except OSError as error:
+                if getattr(error, "winerror", None) not in {5, 32, 33} or attempt == 5:
+                    raise
+                time.sleep(.02 * (2 ** attempt))
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)

@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 3.2.0  
+> **Document Version:** 3.3.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -269,6 +269,38 @@ the job:
   the API field defaults to `false`, so existing jobs and retries behave exactly
   as before.
 
+### 3.13. Voice & Dub — Full-Length Dubbing (`dubbing.py`, `dubbing_api.py`, `voice_studio.py`)
+A separate tab that replaces a video's speech with a **saved cloned voice** while
+preserving picture, full duration and pauses.
+
+* **Saved voices**: 3–20 s clean reference (audio or video) is extracted to mono
+  24 kHz PCM and kept in `data/dubbing/voices/`. Each voice has a name, language
+  and optional exact transcript; references can be renamed, retranscribed or
+  deleted, and the original upload is never removed.
+* **Local speech, no TTS fees**: cloning and synthesis run through the official
+  [VoiceStudio](https://github.com/debpalash/VoiceStudio) backend in a **separate
+  Python environment** under `%LOCALAPPDATA%\ShortsStudio\VoiceStudio` (pinned
+  v0.5.6, installed by `tools/setup_voice_studio.ps1`), served on
+  `127.0.0.1:3900`; the tab can start it. `VOICESTUDIO_URL` / `VOICESTUDIO_API_KEY`
+  / `VOICESTUDIO_HOME` point at an existing backend instead.
+* **Two phases**: *Prepare timed script* transcribes the source, splits long
+  utterances into ≤15 s segments and translates via the configured LLM (batched,
+  cached per source+language, JSON-only, dialogue treated as quoted content).
+  The operator reviews/edits text and timings, then *Generate full dub*.
+* **Deterministic timing**: each line is synthesized into its slot, `atempo`-fitted
+  only up to **1.18×**; lines that still overflow are flagged for editing rather
+  than cut off. Silence-filled assembly places segments at exact offsets.
+* **Resumable**: per-segment speech is content-hashed (text, language, engine,
+  reference hash, slot) so retries and unchanged edits reuse completed audio;
+  cancel stops at a safe boundary; restart-orphaned jobs become failed/retryable.
+* **Options**: translate on/off, captions after dubbing (captions engine at the
+  video's **native** dimensions), and *Keep music & ambience* (local Demucs
+  `htdemucs` separation before mixing).
+* **GPU discipline**: jobs run on the shared `MediaQueue`; the external TTS model
+  is flushed (`/system/flush-memory`) before Whisper/Demucs load, and Whisper is
+  released before synthesis. Outputs land in `output/dubbing/` (MP4 + final WAV)
+  and appear in the Library.
+
 ---
 
 ## 4. YouTube Shorts Music Copyright & 60-Second Policy
@@ -349,6 +381,18 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
 * `GET /api/downloader/jobs` · `GET /api/downloader/jobs/{id}` · `DELETE /api/downloader/jobs/{id}`: Job list / detail / delete.
 * `POST /api/downloader/cookies`: Upload a browser `cookies.txt` (needed for Instagram / private TikTok).
 * `POST /api/downloader/open-folder?target=<folder>`: Opens the target folder in Explorer.
+
+### 5.8. Voice & Dub
+* `GET /api/dubbing/status`: VoiceStudio connection/install state + supported languages.
+* `POST /api/dubbing/engine/start`: Starts the isolated VoiceStudio backend.
+* `GET/POST /api/dubbing/voices` · `PUT/DELETE /api/dubbing/voices/{id}`: List / upload (3–20 s reference) / edit / delete saved voices.
+* `GET /api/dubbing/voices/{id}/audio`: Plays the saved reference.
+* `POST /api/dubbing/upload`: Upload a source video (preserved); returns its media info.
+* `GET /api/dubbing/sources`: Existing Studio outputs offered as sources.
+* `GET/POST /api/dubbing/jobs`: List / prepare a dubbing job (transcribe + optional translate → timed script).
+* `GET /api/dubbing/jobs/{id}` · `GET/PUT /api/dubbing/jobs/{id}/script`: Job detail / read / save the timed script (revision-checked).
+* `POST /api/dubbing/jobs/{id}/render|retry|cancel`: Generate the full dub / resume completed work / stop safely.
+* `GET /api/dubbing/media/{filename}`: Streams a dubbing MP4/WAV export (validated against completed results).
 
 ---
 
@@ -490,6 +534,13 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **3.3.0** - **Voice & Dub tab (full-length dubbing).**
+  * Saved cloned voices (3–20 s references, local `data/dubbing/voices/`), optional LLM translation, editable timed script, optional captions at native dimensions, optional Demucs background retention.
+  * Speech runs locally through the official VoiceStudio backend in a separate pinned environment (`tools/setup_voice_studio.ps1`, `127.0.0.1:3900`, no TTS token charges); the tab can start it.
+  * MediaQueue-integrated with explicit GPU hand-off (`release_whisper()` ↔ `voice_studio.unload()`); per-segment content-hash caching makes retries and edited scripts resume.
+  * `dubbing_api.py` exposes `/api/dubbing/*`; completed exports land in `output/dubbing/` (MP4 + WAV) and appear in the Library with a FULL VIDEO DUB badge.
+  * Storage: `data/dubbing/` is git-ignored; `atomic_write_text` now retries brief Windows sharing violations (`winerror` 5/32/33). Dubbing captions use native canvas sizes; `run_dashboard --restart` also checks dubbing jobs (404-tolerant for older builds).
+  * 18 new dubbing regression tests (real media assembly, isolated stores, mocked TTS, no paid APIs); dubbing test runner fixed to add the repo root to `sys.path`.
 * **3.2.0** - **Direct clip mode for already-cut sources.**
   * New Create-tab toggle **Direct clip — my file is already cut (no AI picks, no crop)** and `direct_clip` job field.
   * The whole file becomes one short: highlight ranking/dedupe/snapping are skipped; the LLM only writes the hook + posting kit (best effort, no API dependency).

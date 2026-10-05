@@ -135,9 +135,13 @@ def generate_kinetic_ass_subtitles(
     margin_v: int = DEFAULT_MARGIN_V,
     banner_size: int = DEFAULT_BANNER_SIZE,
     max_words: int = MAX_WORDS_PER_BLOCK,
+    canvas_width: int = PLAY_RES_X,
+    canvas_height: int = PLAY_RES_Y,
 ) -> str:
     """Generate an Advanced SubStation Alpha script with word-level pop animation."""
     primary_ass = _to_ass_color(primary_color, "#FFFFFF")
+    outline = max(1, round(7 * canvas_height / PLAY_RES_Y))
+    shadow = max(1, round(3 * canvas_height / PLAY_RES_Y))
     highlight_ass = _to_ass_color(highlight_color, "#FFE600")
     # Inline colour tags use &HBBGGRR& (no alpha), unlike the style colours.
     primary_inline = _to_ass_inline(primary_color, "#FFFFFF")
@@ -149,12 +153,12 @@ ScriptType: v4.00+
 WrapStyle: 0
 ScaledBorderAndShadow: yes
 YCbCr Matrix: TV.601
-PlayResX: {PLAY_RES_X}
-PlayResY: {PLAY_RES_Y}
+PlayResX: {canvas_width}
+PlayResY: {canvas_height}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_name},{font_size},{primary_ass},&H000000FF,{outline_color},&H80000000,-1,0,0,0,100,100,1,0,1,7,3,{alignment},40,40,{margin_v},1
+Style: Default,{font_name},{font_size},{primary_ass},&H000000FF,{outline_color},&H80000000,-1,0,0,0,100,100,1,0,1,{outline},{shadow},{alignment},40,40,{margin_v},1
 Style: HeadlineBanner,{font_name},{banner_size},{highlight_ass},&H000000FF,&H00000000,&HA0000000,-1,0,0,0,100,100,1,0,3,9,0,8,50,50,190,1
 
 [Events]

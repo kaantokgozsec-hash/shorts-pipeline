@@ -260,6 +260,7 @@
     }
   </style>
   <link rel="stylesheet" href="/static/studio.css">
+  <link rel="stylesheet" href="/static/dubbing.css">
 </head>
 <body>
 
@@ -277,6 +278,7 @@
       <button class="nav-item" data-view="collage" onclick="switchView('collage')"><span class="ico" aria-hidden="true">▥</span><span class="nav-text">Collage</span></button>
       <button class="nav-item" data-view="downloader" onclick="switchView('downloader')"><span class="ico" aria-hidden="true">⤓</span><span class="nav-text">Downloader</span></button>
       <button class="nav-item" data-view="overlay" onclick="switchView('overlay')"><span class="ico" aria-hidden="true">◉</span><span class="nav-text">Overlay</span></button>
+      <button class="nav-item" data-view="dubbing" onclick="switchView('dubbing')"><span class="ico" aria-hidden="true">♫</span><span class="nav-text">Voice &amp; Dub</span></button>
       <button class="nav-item" data-view="motion" onclick="switchView('motion')"><span class="ico" aria-hidden="true">▷</span><span class="nav-text">HyperFrames</span></button>
       <button class="nav-item" data-view="library" onclick="switchView('library')"><span class="ico" aria-hidden="true">▤</span><span class="nav-text">Library</span></button>
       <button class="nav-item" data-view="settings" onclick="switchView('settings')"><span class="ico" aria-hidden="true">⚙</span><span class="nav-text">Settings</span></button>
@@ -840,7 +842,7 @@
     <section class="view" id="view-library">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;">
         <div>
-          <div class="page-title" style="font-size:15px;">Generated shorts</div>
+          <div class="page-title" style="font-size:15px;">Generated videos</div>
           <div class="page-sub" id="libraryCount">—</div>
         </div>
         <button class="btn btn-sm" onclick="loadJobs()">Refresh</button>
@@ -907,6 +909,88 @@
       </div>
     </section>
 
+    <section class="view" id="view-dubbing">
+      <div class="dub-engine card">
+        <div><span class="dub-status-dot" id="dubEngineDot"></span><strong id="dubEngineTitle">Checking voice engine…</strong><p class="hint" id="dubEngineMessage">Voice cloning runs locally. Translation uses the provider selected in Settings.</p></div>
+        <button class="btn btn-sm" id="dubEngineStart" onclick="startVoiceEngine()">Start voice engine</button>
+      </div>
+      <div class="dub-grid">
+        <div class="card">
+          <div class="card-head"><div class="card-title">Full video voiceover</div><span class="badge">Original framing · full duration</span></div>
+          <div class="card-body">
+            <label class="label" for="dubSourcePath">Source video</label>
+            <input class="input" id="dubSourcePath" placeholder="Paste a local video path, or upload below">
+            <div class="dub-upload-row">
+              <label class="btn btn-sm" for="dubVideoFile">Upload full video</label>
+              <input id="dubVideoFile" type="file" accept="video/*,.mkv,.m4v" hidden>
+              <span class="hint" id="dubUploadStatus">Your source file is preserved.</span>
+            </div>
+            <label class="label" for="dubExistingSource">Or choose a Studio video</label>
+            <select class="select" id="dubExistingSource"><option value="">Select an existing video…</option></select>
+            <div class="row" style="margin-top:18px">
+              <div class="col"><label class="label" for="dubVoice">Saved voice</label><select class="select" id="dubVoice"><option value="">Add a voice to get started</option></select></div>
+              <div class="col"><label class="label" for="dubLanguage">Output language</label><select class="select" id="dubLanguage"></select></div>
+            </div>
+            <div class="row" style="margin-top:14px">
+              <div class="col"><label class="label" for="dubSourceLanguage">Source language</label><select class="select" id="dubSourceLanguage"></select></div>
+              <div class="col"><label class="label" for="dubEngine">Speech engine</label><select class="select" id="dubEngine"><option value="omnivoice-subprocess">OmniVoice · isolated CUDA</option><option value="omnivoice">OmniVoice · CUDA</option></select></div>
+            </div>
+            <div class="dub-options">
+              <label><input type="checkbox" id="dubTranslate" checked> Translate the script</label>
+              <p class="hint">Turn this off to redub in the same language. Translation uses your configured API provider.</p>
+              <label><input type="checkbox" id="dubKeepBackground"> Keep music &amp; ambience</label>
+              <p class="hint">Separates the original voice before mixing. Takes extra processing; some separation artefacts may remain.</p>
+              <label><input type="checkbox" id="dubCaptions"> Add captions after dubbing</label>
+              <div id="dubCaptionOptions" hidden><label class="label" for="dubCaptionPreset">Caption style</label><select class="select" id="dubCaptionPreset"></select></div>
+            </div>
+            <button class="btn btn-primary" id="dubPrepareBtn" onclick="prepareFullDub()">Prepare timed script</button>
+            <p class="hint" style="margin-top:12px">Review the translated dialogue before generating. One selected voice narrates the full video. Start from a video without burned-in captions when adding new ones.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div class="card-title">Your voices</div><span class="badge" id="dubVoiceCount">Loading…</span></div>
+          <div class="card-body">
+            <details id="dubAddVoice">
+              <summary>Add a person's voice</summary>
+              <div class="dub-voice-form">
+                <label class="label" for="dubVoiceName">Voice name</label><input class="input" id="dubVoiceName" maxlength="100" placeholder="e.g. Kaan · calm narrator">
+                <label class="label" for="dubReferenceFile">Clean reference recording</label><input class="input" id="dubReferenceFile" type="file" accept="audio/*,video/*,.mkv">
+                <div class="row" style="margin-top:12px">
+                  <div class="col"><label class="label" for="dubReferenceStart">Start at (seconds)</label><input class="input" id="dubReferenceStart" type="number" min="0" step=".1" value="0"></div>
+                  <div class="col"><label class="label" for="dubReferenceLength">Sample length (seconds)</label><input class="input" id="dubReferenceLength" type="number" min="3" max="20" step=".1" value="12"></div>
+                </div>
+                <label class="label" for="dubReferenceLanguage" style="margin-top:12px">Reference language</label><select class="select" id="dubReferenceLanguage"></select>
+                <label class="label" for="dubReferenceText" style="margin-top:12px">Exact words in the selected sample (optional)</label><textarea class="input" id="dubReferenceText" rows="2" maxlength="4000" placeholder="Leave blank to transcribe automatically during script preparation"></textarea>
+                <p class="hint">Use 3–20 seconds of one person speaking clearly, with permission to use their voice. The sample stays on this computer.</p>
+                <button class="btn" id="dubSaveVoiceBtn" onclick="saveNewVoice()">Save voice</button>
+              </div>
+            </details>
+            <div id="dubVoices" class="dub-voices"><p class="hint">Loading saved voices…</p></div>
+          </div>
+        </div>
+      </div>
+      <div class="card dub-workspace">
+        <div class="card-head"><div class="card-title">Timed script &amp; exports</div><select id="dubJobSelect" class="select dub-job-select" aria-label="Dubbing project"><option value="">Loading projects…</option></select></div>
+        <div class="card-body">
+          <div class="dub-progress" id="dubProgress" hidden><div class="dub-progress-top"><strong id="dubJobTitle"></strong><span id="dubProgressText"></span></div><div class="bar" role="progressbar" aria-label="Dubbing progress" aria-valuemin="0" aria-valuemax="100" id="dubProgressBar"><div id="dubProgressFill"></div></div><p id="dubStage" class="hint"></p></div>
+          <div class="dub-toolbar" id="dubToolbar" hidden>
+            <button class="btn btn-primary" id="dubRenderBtn" onclick="renderFullDub()">Generate full dub</button>
+            <button class="btn" id="dubScriptSaveBtn" onclick="saveDubScript()">Save script edits</button>
+            <button class="btn btn-ghost" id="dubScriptReloadBtn" onclick="reloadDubScript()">Reload saved script</button>
+            <button class="btn" id="dubRetryBtn" onclick="dubJobAction('retry')" hidden>Resume / retry</button>
+            <button class="btn" id="dubCancelBtn" onclick="dubJobAction('cancel')" hidden>Cancel</button>
+            <span class="hint" id="dubScriptState"></span>
+          </div>
+          <p class="hint" id="dubScriptEmpty">Prepare a video to review its timed dialogue here.</p>
+          <div id="dubScriptRows" class="dub-script-rows"></div>
+          <div class="dub-pagination" id="dubPagination" hidden><button class="btn btn-sm" id="dubPrevPage" onclick="dubScriptPage(-1)">Previous</button><span class="hint" id="dubPageLabel"></span><button class="btn btn-sm" id="dubNextPage" onclick="dubScriptPage(1)">Next</button></div>
+          <div class="dub-results gallery" id="dubResults"></div>
+          <details id="dubLogDetails" hidden><summary>Job log</summary><div class="terminal" id="dubLogs"></div></details>
+        </div>
+      </div>
+      <dialog id="dubDeleteDialog" class="dub-dialog"><h3>Delete saved voice?</h3><p id="dubDeleteMessage"></p><p class="hint">This removes the saved reference. Your source videos and completed exports stay intact.</p><div class="dub-toolbar"><button class="btn" onclick="document.getElementById('dubDeleteDialog').close()">Keep voice</button><button class="btn" id="dubDeleteConfirm" onclick="confirmVoiceDelete()">Delete voice</button></div></dialog>
+    </section>
+
     <section class="view" id="view-motion">
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;color:var(--muted);font-size:12px;">
         <span>Jupiter · HyperFrames campaign workspace</span>
@@ -950,5 +1034,6 @@
   <script src="/static/studio.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/motion-tab.js" defer></script>
+  <script src="/static/dubbing-tab.js" defer></script>
 </body>
 </html>

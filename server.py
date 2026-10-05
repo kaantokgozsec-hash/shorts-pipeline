@@ -30,6 +30,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from shorts_generator import bgm_manager, collage, collage_jobs, data_manager, meme_downloader, overlay, pipeline_runner, presets, preview
+from shorts_generator import dubbing, dubbing_api
 import motion_studio
 
 app = FastAPI(
@@ -52,6 +53,7 @@ OUTPUT_DIR = BASE_DIR / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.include_router(motion_studio.router)
+app.include_router(dubbing_api.router)
 
 
 def _code_fingerprint() -> str:
@@ -124,6 +126,7 @@ def startup():
     data_manager.load_settings()
     collage_jobs.init_storage()
     meme_downloader.init_storage()
+    dubbing.init_storage()
     try:
         motion_studio.ensure_started()
     except Exception as error:
@@ -132,7 +135,8 @@ def startup():
     # was killed with the previous process and would hang the UI forever.
     for name, fn in (("clipper", data_manager.recover_orphan_jobs),
                      ("collage", collage_jobs.recover_orphan_jobs),
-                     ("download", meme_downloader.recover_orphan_jobs)):
+                     ("download", meme_downloader.recover_orphan_jobs),
+                     ("dubbing", dubbing.recover_orphan_jobs)):
         try:
             n = fn()
             if n:
@@ -395,7 +399,7 @@ def test_llm_connection(payload: SettingsPayload):
 
 @app.get("/api/jobs")
 def list_jobs(log_limit: int = Query(default=100, ge=0, le=1000)):
-    return _recent_logs(_decorate_jobs(data_manager.load_jobs() + motion_studio.library_jobs()), log_limit)
+    return _recent_logs(_decorate_jobs(data_manager.load_jobs() + motion_studio.library_jobs() + dubbing.library_jobs()), log_limit)
 
 
 ACTIVE_STATUSES = {"queued", "processing", "cancelling"}
@@ -483,7 +487,8 @@ def _decorate_jobs(jobs):
     for job in jobs:
         for short in job.get("shorts") or []:
             name = short.get("filename")
-            short["exists"] = bool(name) and (OUTPUT_DIR / os.path.basename(name)).is_file()
+            directory = dubbing.OUTPUT_DIR if job.get("source") == "dubbing" else OUTPUT_DIR
+            short["exists"] = bool(name) and (directory / os.path.basename(name)).is_file()
     return jobs
 
 

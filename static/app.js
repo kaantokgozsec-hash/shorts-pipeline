@@ -3,8 +3,9 @@ const PAGE_META = {
   collage: ['Collage', 'Split-screen brainrot clips — gameplay + memes'],
   downloader: ['Downloader', 'Stock the meme folders from IG / TikTok / Shorts'],
   overlay: ['Overlay', 'A fixed image stuck to the glass over every output'],
+  dubbing: ['Voice & Dubbing', 'Full-length voiceovers, saved voices and optional captions'],
   motion: ['HyperFrames', 'Direct, edit and export Jupiter campaigns with HyperFrames'],
-  library: ['Library', 'All rendered shorts and their posting kits'],
+  library: ['Library', 'Rendered videos and posting kits'],
   settings: ['Settings', 'Models, keys and hardware'],
   guide: ['Guide', 'How framing, captions and output work'],
 };
@@ -89,6 +90,7 @@ function switchView(name, navigate = true) {
   document.title = `${meta[0]} · Shorts Studio`;
   if (navigate) history.pushState({view:name},'', '#' + name);
   window.scrollTo({top:viewScroll[name] || 0,behavior:'instant'});
+  if (name === 'dubbing' && typeof loadDubbing === 'function') loadDubbing();
 }
 
 /* ---------- System ---------- */
@@ -520,7 +522,7 @@ async function loadJobs() {
     if (!res.ok) throw new Error(await responseError(res));
     const jobs = await res.json();
     viewNotice('create','clip-history',''); viewNotice('library','library-history','');
-    const clipJobs = jobs.filter(job => job.source !== 'motion');
+    const clipJobs = jobs.filter(job => !['motion','dubbing'].includes(job.source));
     renderJobHistory('clip', clipJobs);
     renderJobs(jobs);
     const running = clipJobs.find(j => ['processing', 'cancelling'].includes(j.status)) || clipJobs.filter(j => j.status === 'queued').at(-1);
@@ -577,17 +579,19 @@ function renderJobs(jobs) {
   const count = document.getElementById('libraryCount');
   let all = [];
   jobs.forEach(job => (job.shorts || []).forEach(s => {
-    if (s.exists !== false) all.push({ ...s, headline_banner: job.source === 'motion' ? 'MOTION DESIGN' : s.headline_banner, job_id: job.id });
+    if (s.exists !== false) all.push({ ...s, headline_banner: job.source === 'motion' ? 'MOTION DESIGN' : s.headline_banner, job_id: job.id,
+      created_order:Date.parse(String(job.created_at || job.updated_at || '').replace(' ','T')) || 0 });
   }));
   const query = document.getElementById('librarySearch').value.trim().toLowerCase();
   all = all.filter(s => [s.title, s.upload_title, s.hook_sentence, s.hashtags_text].join(' ').toLowerCase().includes(query));
   if (document.getElementById('librarySort').value === 'score') all.sort((a,b) => (Number(b.score)||0) - (Number(a.score)||0));
+  else all.sort((a,b) => b.created_order - a.created_order);
   if (!all.length) {
-    setGallery(grid, ''); empty.style.display = 'block'; empty.innerText = query ? 'No clips match this search.' : 'No shorts yet. Create one from the Create tab.'; count.innerText = '0 clips';
+    setGallery(grid, ''); empty.style.display = 'block'; empty.innerText = query ? 'No videos match this search.' : 'No videos yet. Create one from the Create or Voice & Dub tab.'; count.innerText = '0 videos';
     return;
   }
   empty.style.display = 'none';
-  count.innerText = `${all.length} clip${all.length === 1 ? '' : 's'}`;
+  count.innerText = `${all.length} video${all.length === 1 ? '' : 's'}`;
   setGallery(grid, all.map(s => {
     const kit = s.upload_title ? `
       <div class="kit">
@@ -598,15 +602,15 @@ function renderJobs(jobs) {
       </div>` : '';
     return `
     <div class="short-card" data-media-key="${escapeHtml(s.filename)}">
-      <div class="video-wrapper">
+      <div class="video-wrapper" ${s.dubbing ? 'style="aspect-ratio:' + Number(s.width)/Number(s.height) + ';max-height:none"' : ''}>
         <video controls preload="none">
-          <source src="/api/media/${encodeURIComponent(s.filename)}" type="video/mp4">
+          <source src="${escapeHtml(s.media_url || '/api/media/' + encodeURIComponent(s.filename))}" type="video/mp4">
         </video>
       </div>
       <div class="short-body">
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${s.headline_banner ? `<span class="badge badge-banner">${escapeHtml(s.headline_banner)}</span>` : ''}
-          <span class="badge badge-score">score ${escapeHtml(s.score ?? '—')}</span>
+          <span class="badge badge-score">${s.dubbing ? 'FULL VIDEO DUB' : 'score ' + escapeHtml(s.score ?? '—')}</span>
         </div>
         <div class="short-title">${escapeHtml(s.title || 'Untitled clip')}</div>
         ${s.voiceover_hook ? `<div class="quote"><strong>Hook:</strong> "${escapeHtml(s.voiceover_hook)}"</div>`
@@ -614,8 +618,8 @@ function renderJobs(jobs) {
         ${kit}
         <div class="meta-row">
           <span>${s.start_time != null ? `${Number(s.start_time).toFixed(1)}s – ${Number(s.end_time).toFixed(1)}s` : ''}</span>
-          <button class="btn btn-sm" data-filename="${escapeHtml(s.filename)}" onclick="copyPostingKit(this)">Copy posting kit</button>
-          <a href="/api/media/${encodeURIComponent(s.filename)}" download class="btn btn-sm">Download</a>
+          ${s.dubbing ? '' : '<button class="btn btn-sm" data-filename="' + escapeHtml(s.filename) + '" onclick="copyPostingKit(this)">Copy posting kit</button>'}
+          <a href="${escapeHtml(s.media_url || '/api/media/' + encodeURIComponent(s.filename))}" download class="btn btn-sm">Download</a>
         </div>
       </div>
     </div>`;

@@ -19,6 +19,7 @@ import webbrowser
 import argparse
 import json
 from urllib.request import urlopen
+from urllib.error import HTTPError
 
 import uvicorn
 
@@ -259,9 +260,15 @@ def main():
             if os.path.normcase(status.get("output_directory", "")) != expected:
                 raise ValueError("a different application is using the port")
             if args.restart:
-                for endpoint in ("/api/jobs", "/api/collage/jobs", "/api/downloader/jobs"):
-                    with urlopen(url + endpoint, timeout=3) as response:
-                        jobs = json.load(response)
+                for endpoint in ("/api/jobs", "/api/collage/jobs", "/api/downloader/jobs", "/api/dubbing/jobs"):
+                    try:
+                        with urlopen(url + endpoint, timeout=3) as response:
+                            jobs = json.load(response)
+                    except HTTPError as error:
+                        # Older Studio versions do not have dubbing jobs yet.
+                        if endpoint == "/api/dubbing/jobs" and error.code == 404:
+                            continue
+                        raise
                     if any(job.get("status") in ("queued", "processing", "cancelling") for job in jobs):
                         print("[launch] Studio has active jobs. Keeping them running and opening the dashboard.")
                         webbrowser.open(url)

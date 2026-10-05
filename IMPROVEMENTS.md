@@ -409,3 +409,32 @@ All 265 pre-existing video/PNG files remained unchanged.
   face detector proves analysis never runs, and all pre-existing selftests
   (classifier, overlay, BGM, collage, downloader, captions) still pass. The
   option defaults to off; nothing changes for existing job histories or retries.
+
+## Voice & Dub tab — full-length dubbing — 6 October 2026
+
+- New **Voice & Dub** tab: replace a video's speech end-to-end with a saved cloned
+  voice, preserving picture, full duration and pauses.
+- **Local speech, no TTS fees**: cloning/synthesis run through the official
+  VoiceStudio backend in its own Python environment (`tools/setup_voice_studio.ps1`,
+  pinned v0.5.6, `127.0.0.1:3900`); the tab can start it and `VOICESTUDIO_URL`
+  points at an existing backend instead. The external model is flushed from VRAM
+  before Whisper/Demucs run, and Whisper is released before synthesis — all on the
+  shared one-job MediaQueue.
+- **Prepare → review → generate**: preparation transcribes the source, splits long
+  utterances and (optionally) translates through the configured LLM in cached
+  batches. The timed script is editable (revision-checked), then the full dub is
+  generated. Speech that cannot fit its slot without more than 18% acceleration is
+  flagged for editing instead of being cut off.
+- **Resumable**: per-segment audio is content-hashed, so retries and unchanged
+  lines reuse completed speech; cancels stop at a safe boundary and restarts mark
+  orphaned jobs retryable.
+- **Optional extras**: captions after dubbing (captions engine at the video's
+  native dimensions) and *Keep music & ambience* via local Demucs separation.
+  Exports land in `output/dubbing/` and appear in the Library with a FULL VIDEO DUB
+  badge; `data/dubbing/` is git-ignored runtime state.
+- Validation: **18 new dubbing regression tests** pass (real media assembly, isolated
+  stores, mocked TTS and no paid APIs), together with the 28 reliability tests, all
+  seven selftests and the offline UI check. `run_dashboard --restart` now also
+  waits for dubbing jobs (404-tolerant for older builds). Fixed the new test's
+  missing repo-root `sys.path` insert so `python tests/test_dubbing.py` runs as
+  documented. No existing media or settings were touched.

@@ -316,6 +316,21 @@ The video may have no detectable speech, or it may be in a language Whisper stru
 ### Looking for better results?
 The [AI Clipping API](https://muapi.ai/playground/ai-clipping?utm_source=github&utm_medium=readme&utm_campaign=ai-youtube-shorts-generator) uses an improved algorithm that produces higher-quality clips with better highlight detection.
 
+## Full-length Voice & Dub
+
+The dashboard's Voice & Dub tab turns an existing video into a full-length voiceover. It preserves the picture, original duration and pauses, and exports a new file. Existing source videos, PNGs and previous exports are kept.
+
+1. Save one or more named voices using a clean 3–20 second audio or video reference. You can preview, rename, edit the exact reference transcript, and delete each saved voice. Use recordings you have permission to clone.
+2. Upload a source video, select an existing pipeline video, or paste its local path. Choose the saved voice and target language. Translation uses the LLM provider already configured in Settings; disable translation when keeping the original language or writing the dialogue yourself.
+3. Click Prepare timed script. Review and edit dialogue and timings, then click Generate full dub. Script drafts survive reloads, and completed speech segments are reused when retrying or editing unchanged lines.
+4. Captions are optional and off by default. When enabled, the existing caption engine transcribes the generated voice track and burns captions at the video's native dimensions. Keep background music and ambience optionally runs local Demucs separation before mixing the new voice.
+
+Speech runs locally through the official [VoiceStudio](https://github.com/debpalash/VoiceStudio) backend in a separate Python environment. It uses CUDA on supported NVIDIA GPUs, without TTS token/API charges. Translation may incur charges from the provider selected in Settings. First generation downloads model weights; generation speed depends on hardware and dialogue length. The default isolated OmniVoice engine was tested on an RTX 4050 Laptop GPU with 6 GB VRAM. Whisper, background separation and voice synthesis take turns on the shared media queue to avoid loading their GPU models together.
+
+For a fresh Windows setup, run tools/setup_voice_studio.ps1 from PowerShell after setting up this project's .venv. This installs the pinned VoiceStudio v0.5.6 release under %LOCALAPPDATA%/ShortsStudio/VoiceStudio. Start it from the tab. VoiceStudio's own license and model licenses apply to that separate runtime. Alternatively, point VOICESTUDIO_URL at an existing backend; VOICESTUDIO_API_KEY and VOICESTUDIO_HOME are optional overrides. Background separation requires the local runtime.
+
+Saved references, source uploads, scripts and resumable work live in data/dubbing; new video and WAV exports live in output/dubbing and appear in the library. Cancel stops at a safe boundary and keeps completed segments. Retries reuse checkpoints. Lines that cannot fit without speeding speech up more than 18% are flagged for script or timing edits rather than cut off. This workflow uses one chosen voice per video; speaker diarization and lip synchronization are outside this implementation.
+
 ## Contributing
 
 Contributions are welcome! Please fork the repository and submit a pull request.
