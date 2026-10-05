@@ -107,6 +107,25 @@ Don't want to self-host? The [AI Clipping API](https://muapi.ai/playground/ai-cl
 
 ## Usage
 
+### Local Studio dashboard (Windows)
+
+Run `Launch_Shorts_Studio.bat` from this project, then open http://127.0.0.1:8555.
+The dashboard includes Create, Collage, Downloader, Overlay, Library, Settings
+and Guide. It saves unfinished forms, supports job cancellation/retry, and keeps
+video playback running through refreshes. Overlay edits stay local until you
+click **Save overlays**. Classic, Hormozi, Minimal and Documentary are distinct
+caption styles; you can customize each job's font, size and colours.
+
+After backend code changes, use `Launch_Shorts_Studio.bat --restart` once jobs
+finish. The launcher protects active jobs and keeps existing media.
+
+Offline regression checks:
+
+```powershell
+.\.venv\Scripts\python.exe tests/test_studio_reliability.py
+node tests/test_studio_ui.cjs  # optional: requires Node.js, no npm packages
+```
+
 ### Single video (API mode — default)
 
 ```bash
@@ -119,7 +138,9 @@ python main.py "https://www.youtube.com/watch?v=VIDEO_ID"
 python main.py "https://www.youtube.com/watch?v=VIDEO_ID" --mode local
 ```
 
-Local mode writes the rendered shorts to `./output/short_01.mp4`, `short_02.mp4`, … (override with `LOCAL_OUTPUT_DIR`).
+Local mode writes the rendered shorts to `./output/short_<run-id>_01.mp4`,
+`short_<run-id>_02.mp4`, … (override with `LOCAL_OUTPUT_DIR`). Every run gets fresh
+filenames so previous exports are preserved.
 
 ### With options
 
@@ -155,9 +176,11 @@ for short in result["shorts"]:
     print(short["score"], short["title"], short["clip_url"])
 ```
 
-Local transcription is cached as an `.srt` file in `LOCAL_OUTPUT_DIR` using the
-video's base name. If the cache already exists and is newer than the source
-file, the app reuses it instead of running Whisper again.
+Local transcription writes `.srt` and `.words.json` caches in `LOCAL_OUTPUT_DIR`.
+Their names include a fingerprint of the absolute source path, model, language
+and VAD options. Source size and modification time must also match before reuse.
+Word timestamps are preserved for animated captions. Older caches are kept;
+the first run with the new cache format transcribes the source again.
 
 Local downloads are also cached in `LOCAL_OUTPUT_DIR` as
 `source_<youtube_id>.mp4` when the input is a YouTube URL. If that file already

@@ -275,3 +275,99 @@ frame` in one click.
   face detection) or relax `REFRAME_SCENE_THRESHOLD`.
 - If the camera feels too still, raise `REFRAME_SAFE_ZONE`; if it drifts too
   much, lower it.
+
+
+## Studio reliability and quality-of-life pass — 2026-10-04
+
+Implemented in the local Studio and local clipper:
+
+- **Safe exports:** new CLI runs and retries use distinct filenames. Existing
+  output paths are rejected, including a file created while a render was running.
+  Each clip uses a private scratch directory; publishing uses a hard link on
+  supported filesystems, avoiding a full final-video copy. Duplicate PNG uploads
+  get a new filename and uploaded images are verified before saving.
+- **FIFO queues:** one media worker serves clipping and collage jobs under the
+  existing native-library lock. Downloads use a separate single worker so archive
+  updates do not race. Duplicate launches of a pending job are ignored.
+- **Cancel and retry:** every tool has recent job history, safe cancellation and
+  one-click retries. Cancellation finishes the current stage/source/clip, keeps
+  finished files, and skips pending work. Retry creates a separate job with the
+  original options. Active jobs cannot be removed from history or retried.
+- **Less repeated work:** Whisper reuses one model instance. Transcript caches
+  include source identity and transcription options. Completed AI rankings and
+  posting kits are cached against the transcript, clip count, provider, model and
+  prompt code; edits invalidate them. **Request fresh AI picks** bypasses that
+  cache. Cache hits avoid ranking and posting-kit API calls.
+- **Cheaper progress reporting:** download progress writes are throttled. JSON
+  reads use isolated cached snapshots, invalidated by file metadata. Job, settings
+  and transcript writes publish atomically. Corrupt job history raises an error
+  while preserving the original file instead of silently replacing it with `[]`.
+- **Stable dashboard:** polling cannot overlap or fetch while the tab is hidden.
+  Idle polling discovers jobs started through automation. Video cards retain their
+  existing player elements; video metadata is loaded on demand. Logs update only
+  when changed and respect manual scrolling. Library search, score sorting and
+  copying posting kits are available. Creation, collage and download drafts survive
+  refresh; passwords and file inputs are excluded from draft storage.
+- **Working controls and settings:** punch-ins and camera stability are passed
+  into each render. Zero music volume/fade is honoured. OpenAI and Gemini have
+  editable model fields and provider-specific connection tests. Whisper model and
+  device changes take effect on subsequent transcription. Saving settings preserves
+  unrelated `.env` keys, comments and custom output configuration. CUDA DLL
+  registration handles remain alive and hardware detection is cached and truthful.
+- **Safe launch:** double-clicking the launcher opens the existing Studio. Use
+  `Launch_Shorts_Studio.bat --restart` to load backend changes once jobs finish;
+  active jobs and unrelated applications using the port are protected. The batch
+  launcher locates the project relative to itself.
+
+Validation: 21 offline regression tests passed, plus the existing caption/highlight,
+reframe, collage and full clipper smoke tests. The full clipper produced a
+1080×1920, 180-frame clip with audio. Browser checks covered retry, cancellation,
+search, posting-kit copy and draft restoration. Provider calls and actual Whisper
+inference were mocked in regression tests; no paid API requests were made.
+
+Run the new tests with:
+
+```powershell
+.\.venv\Scripts\python.exe tests/test_studio_reliability.py
+```
+
+Original media was inventoried before editing. This pass does not regenerate or
+remove existing videos/PNGs. Legacy transcript caches remain in place, but are
+regenerated once when first requested because they do not contain reliable source
+and model identity. There is no measured claim of a 10× end-to-end speedup.
+
+## UI smoothness and feature pass — 4 October 2026
+
+- Polished cards, controls, focus states and view transitions; reduced-motion
+  support and a mobile bottom navigation bar. Every view fits a 390px screen.
+  Desktop previews have their own scroll area so the editing controls stay reachable.
+- Fonts, music, settings and materials load independently, with loading states,
+  recoverable errors and request timeouts. Submissions and uploads prevent duplicate
+  clicks. Folder buttons report the actual server response.
+- Caption previews cancel obsolete work and never replace newer selections with
+  an old response. They support 9:16, 4:5 and 1:1, load images before swapping,
+  reuse unchanged results, and preview each preset's caption block length.
+- Caption presets now have distinct fonts, sizes, colours and phrase lengths.
+  API jobs inherit those values while preserving explicit overrides.
+- Overlay positioning supports pointer dragging and arrow keys (Shift for larger
+  movement). Sliders update existing image elements instead of reloading images.
+  Selection labels stay accurate, unsaved drafts recover after reload, and removing
+  the last overlay clears the legacy slot. Saving overlays preserves other edits.
+- Materials refresh preserves selections; background polling keeps queue buttons,
+  focus, log scrolling and video elements stable. Browser Back restores the view.
+- Music uploads get unique filenames on collision; duration probes are cached by
+  file identity. Playback seeks after metadata loads and updates volume live.
+  Cookie upload state and bulk downloader form state restore correctly.
+- Frontend behaviour lives in `static/app.js` and shared helpers in
+  `static/studio.js`, with responsive polish in `static/studio.css`.
+
+Validation: 26 backend regression tests and four offline frontend checks passed.
+Frontend checks cover out-of-order previews, debounce invalidation, request reuse,
+field validation messages and connection failures. Browser validation used isolated
+jobs/settings/media on port 8556 and covered all seven views, clip/collage/download
+submission, cancellation/retry, uploads, overlay dragging, settings saves, mocked
+provider tests, music playback, library search/sort/copy/download, draft recovery,
+mobile navigation and uninterrupted video playback during refresh. The clip and
+download records were inspected to confirm selected controls reached the backend.
+No live provider, authenticated download or real Whisper inference was requested.
+All 265 pre-existing video/PNG files remained unchanged.

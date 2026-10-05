@@ -10,6 +10,9 @@ import json
 import os
 import threading
 import time
+import uuid
+
+from .storage import atomic_write_text, read_json, write_json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -54,88 +57,82 @@ def init_storage():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with _lock:
         if not SETTINGS_FILE.exists():
-            SETTINGS_FILE.write_text(json.dumps(DEFAULT_SETTINGS, indent=2), encoding="utf-8")
+            write_json(SETTINGS_FILE, {**DEFAULT_SETTINGS, **{field: os.environ[key] for field, key in ENV_FIELDS.items() if key in os.environ}})
         if not JOBS_FILE.exists():
-            JOBS_FILE.write_text(json.dumps([], indent=2), encoding="utf-8")
+            write_json(JOBS_FILE, [])
 
 
 def load_settings() -> Dict[str, Any]:
     """Load settings from disk and sync into os.environ."""
     init_storage()
     with _lock:
-        try:
-            data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-            settings = {**DEFAULT_SETTINGS, **data}
-        except Exception:
-            settings = DEFAULT_SETTINGS.copy()
+        data = read_json(SETTINGS_FILE, dict)
+        inherited = {field: os.environ[key] for field, key in ENV_FIELDS.items()
+                     if field not in data and key in os.environ}
+        settings = {**DEFAULT_SETTINGS, **inherited, **data}
+        _sync_to_env_runtime(settings)
+        return settings
 
-    # Sync into runtime environment
-    _sync_to_env_runtime(settings)
-    return settings
+
+ENV_FIELDS = {
+    "llm_provider": "LLM_PROVIDER",
+    "deepseek_api_key": "DEEPSEEK_API_KEY",
+    "deepseek_model": "DEEPSEEK_MODEL",
+    "deepseek_base_url": "DEEPSEEK_BASE_URL",
+    "gemini_api_key": "GEMINI_API_KEY",
+    "gemini_model": "GEMINI_MODEL",
+    "openai_api_key": "OPENAI_API_KEY",
+    "openai_model": "OPENAI_MODEL",
+    "whisper_model": "LOCAL_WHISPER_MODEL",
+    "whisper_device": "LOCAL_WHISPER_DEVICE",
+    "smoothing_factor": "SMOOTHING_FACTOR",
+}
 
 
 def save_settings(new_settings: Dict[str, Any]) -> Dict[str, Any]:
-    """Persist settings to disk and update .env file permanently."""
+    """Merge partial edits atomically, preserving unrelated .env configuration."""
     init_storage()
-    current = load_settings()
-    updated = {**current, **new_settings}
-
     with _lock:
-        SETTINGS_FILE.write_text(json.dumps(updated, indent=2), encoding="utf-8")
+        current = load_settings()
+        updated = {**current, **{k: v for k, v in new_settings.items() if v is not None}}
         _write_env_file(updated)
+        write_json(SETTINGS_FILE, updated)
+        _sync_to_env_runtime(updated, clear_empty=True)
+        return updated
 
-    _sync_to_env_runtime(updated)
-    return updated
 
-
-def _sync_to_env_runtime(settings: Dict[str, Any]):
-    """Apply settings directly to os.environ so all submodules see them instantly."""
-    if settings.get("llm_provider"):
-        os.environ["LLM_PROVIDER"] = str(settings["llm_provider"])
-    if settings.get("deepseek_api_key"):
-        os.environ["DEEPSEEK_API_KEY"] = str(settings["deepseek_api_key"])
-    if settings.get("deepseek_model"):
-        os.environ["DEEPSEEK_MODEL"] = str(settings["deepseek_model"])
-    if settings.get("deepseek_base_url"):
-        os.environ["DEEPSEEK_BASE_URL"] = str(settings["deepseek_base_url"])
-    if settings.get("gemini_api_key"):
-        os.environ["GEMINI_API_KEY"] = str(settings["gemini_api_key"])
-    if settings.get("whisper_model"):
-        os.environ["LOCAL_WHISPER_MODEL"] = str(settings["whisper_model"])
-    if settings.get("whisper_device"):
-        os.environ["LOCAL_WHISPER_DEVICE"] = str(settings["whisper_device"])
-    if settings.get("smoothing_factor") is not None:
-        os.environ["SMOOTHING_FACTOR"] = str(settings["smoothing_factor"])
+def _sync_to_env_runtime(settings: Dict[str, Any], clear_empty=False):
+    for field, env_key in ENV_FIELDS.items():
+        value = settings.get(field)
+        if value is not None and (value != "" or clear_empty):
+            os.environ[env_key] = str(value)
 
 
 def _write_env_file(settings: Dict[str, Any]):
-    """Write settings to .env file permanently."""
-    lines = [
-        f"LLM_PROVIDER={settings.get('llm_provider', 'deepseek')}",
-        f"DEEPSEEK_API_KEY={settings.get('deepseek_api_key', '')}",
-        f"DEEPSEEK_MODEL={settings.get('deepseek_model', 'deepseek-4.1-flash')}",
-        f"DEEPSEEK_BASE_URL={settings.get('deepseek_base_url', 'https://api.deepseek.com')}",
-        f"GEMINI_API_KEY={settings.get('gemini_api_key', '')}",
-        f"GEMINI_MODEL={settings.get('gemini_model', 'gemini-2.5-flash')}",
-        f"LOCAL_WHISPER_MODEL={settings.get('whisper_model', 'base')}",
-        f"LOCAL_WHISPER_DEVICE={settings.get('whisper_device', 'cuda')}",
-        f"SMOOTHING_FACTOR={settings.get('smoothing_factor', 0.08)}",
-        "LOCAL_OUTPUT_DIR=output",
-    ]
-    try:
-        ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    except Exception as e:
-        print(f"[data_manager] Failed to write .env: {e}")
+    import re
+    values = {env_key: json.dumps(str(settings[field]), ensure_ascii=False)
+              for field, env_key in ENV_FIELDS.items() if settings.get(field) is not None}
+    existing = ENV_FILE.read_text(encoding="utf-8") if ENV_FILE.exists() else ""
+    lines = []
+    seen = set()
+    for line in existing.splitlines():
+        match = re.match(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=", line)
+        key = match.group(1) if match else None
+        if key in values:
+            if key not in seen:
+                lines.append(f"{key}={values[key]}")
+                seen.add(key)
+        else:
+            lines.append(line)
+    lines.extend(f"{key}={value}" for key, value in values.items() if key not in seen)
+    atomic_write_text(ENV_FILE, "\n".join(lines) + "\n")
 
 
 def load_jobs() -> List[Dict[str, Any]]:
     """Load all jobs list from disk."""
     init_storage()
     with _lock:
-        try:
-            return json.loads(JOBS_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            return []
+        return read_json(JOBS_FILE, list)
 
 
 def get_job(job_id: str) -> Optional[Dict[str, Any]]:
@@ -162,10 +159,13 @@ def create_job(
     caption_size: int = 72,
     caption_color: str = "#FFFFFF",
     highlight_color: str = "#FFE600",
+    punch_in: bool = True,
+    smoothing_factor: Optional[float] = None,
+    force_analysis: bool = False,
 ) -> Dict[str, Any]:
     """Create and persist a new job in queued state."""
     init_storage()
-    job_id = f"job_{int(time.time())}_{os.urandom(2).hex()}"
+    job_id = f"job_{int(time.time())}_{uuid.uuid4().hex[:12]}"
     job = {
         "id": job_id,
         "url": url,
@@ -188,6 +188,9 @@ def create_job(
         "caption_size": caption_size,
         "caption_color": caption_color,
         "highlight_color": highlight_color,
+        "punch_in": punch_in,
+        "smoothing_factor": smoothing_factor,
+        "force_analysis": force_analysis,
         "shorts": [],
         "logs": ["[system] Job registered. Queued for GPU execution."],
         "error": None,
@@ -196,7 +199,7 @@ def create_job(
     with _lock:
         jobs = load_jobs()
         jobs.insert(0, job)
-        JOBS_FILE.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+        write_json(JOBS_FILE, jobs)
 
     return job
 
@@ -224,6 +227,13 @@ def update_job(
         if not target:
             return None
 
+        if target.get("status") == "cancelled":
+            return target
+        if target.get("status") == "cancelling" and status == "completed":
+            status = "cancelled"
+            stage = "Cancelled. Finished clips were kept."
+        if target.get("status") == "cancelling" and status in ("queued", "processing"):
+            status = None
         if status is not None:
             target["status"] = status
         if progress is not None:
@@ -240,7 +250,7 @@ def update_job(
             target.setdefault("logs", []).append(f"[{time.strftime('%H:%M:%S')}] {log_line}")
 
         target["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-        JOBS_FILE.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+        write_json(JOBS_FILE, jobs)
         return target
 
 
@@ -251,7 +261,7 @@ def delete_job(job_id: str) -> bool:
         jobs = load_jobs()
         new_jobs = [j for j in jobs if j.get("id") != job_id]
         if len(new_jobs) != len(jobs):
-            JOBS_FILE.write_text(json.dumps(new_jobs, indent=2), encoding="utf-8")
+            write_json(JOBS_FILE, new_jobs)
             return True
         return False
 
@@ -267,7 +277,7 @@ def recover_orphan_jobs() -> int:
     with _lock:
         jobs = load_jobs()
         for j in jobs:
-            if j.get("status") in ("processing", "queued"):
+            if j.get("status") in ("processing", "queued", "cancelling"):
                 j["status"] = "failed"
                 j["error"] = "Interrupted: the server stopped while this job was running."
                 j["current_stage"] = "Interrupted - the server stopped. Re-run this job."
@@ -277,5 +287,5 @@ def recover_orphan_jobs() -> int:
                 j["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
                 changed += 1
         if changed:
-            JOBS_FILE.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+            write_json(JOBS_FILE, jobs)
     return changed

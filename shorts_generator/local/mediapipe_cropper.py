@@ -88,6 +88,7 @@ def crop_vertical_mediapipe(
     aspect_ratio: str = "9:16",
     smoothing_factor: float = 0.08,
     layout_mode: str = "auto",
+    punch_in: Optional[bool] = None,
 ) -> str:
     """Reframe a landscape subclip into the target vertical aspect ratio.
 
@@ -102,6 +103,7 @@ def crop_vertical_mediapipe(
         aspect_ratio=aspect_ratio,
         safe_zone_ratio=_smoothing_to_safe_zone(smoothing_factor),
         force_layout=layout_mode,
+        punch_in=punch_in,
     )
 
 

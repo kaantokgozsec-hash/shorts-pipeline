@@ -9,6 +9,7 @@ call on every slider change.
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -57,6 +58,7 @@ def _font_file(font_name: str) -> Optional[str]:
     return str(fonts[0]) if fonts else None
 
 
+@lru_cache(maxsize=128)
 def _load_font(font_name: str, size: int) -> ImageFont.FreeTypeFont:
     path = _font_file(font_name)
     try:
@@ -96,12 +98,13 @@ def _text_center(draw, cx, y, text, font, fill, stroke=0, stroke_fill=None,
               stroke_width=stroke, stroke_fill=stroke_fill)
 
 
-def _draw_layout_diagram(draw: ImageDraw.ImageDraw, layout_mode: str, font: ImageFont.FreeTypeFont):
+def _draw_layout_diagram(draw: ImageDraw.ImageDraw, layout_mode: str, font: ImageFont.FreeTypeFont,
+                         width=W, height=H, aspect_ratio="9:16"):
     """Small schematic of how the source frame will be framed."""
-    top, bottom = 430, 1000
-    frame_w = 900
+    top, bottom = int(height * .225), int(height * .52)
+    frame_w = min(900, int((bottom - top) * 16 / 9))
     frame_h = int(frame_w * 9 / 16)
-    x0 = (W - frame_w) // 2
+    x0 = (width - frame_w) // 2
     inner_top = top + (bottom - top - frame_h) // 2
 
     draw.rounded_rectangle([x0, inner_top, x0 + frame_w, inner_top + frame_h],
@@ -119,7 +122,8 @@ def _draw_layout_diagram(draw: ImageDraw.ImageDraw, layout_mode: str, font: Imag
     }.get((layout_mode or "auto").lower(), "AUTO")
 
     if (layout_mode or "").lower() in ("track", "center"):
-        cw = int(frame_h * 9 / 16)
+        rw, rh = map(int, aspect_ratio.split(":"))
+        cw = int(frame_h * rw / rh)
         cx = x0 + frame_w // 2
         draw.rectangle([cx - cw // 2, inner_top, cx + cw // 2, inner_top + frame_h],
                        outline=(0, 240, 255), width=4)
@@ -137,7 +141,7 @@ def _draw_layout_diagram(draw: ImageDraw.ImageDraw, layout_mode: str, font: Imag
         draw.rectangle([x0, fy0, x0 + frame_w, fy0 + content_h],
                        outline=(0, 240, 255), width=4)
 
-    draw.text((x0, inner_top + frame_h + 22), f"→ 9:16 1080x1920   {label}",
+    draw.text((x0, inner_top + frame_h + 22), f"→ {aspect_ratio} {width}x{height}   {label}",
               font=font, fill=(210, 216, 230))
 
 
@@ -151,33 +155,42 @@ def render_caption_preview(
     active_word: int = 2,
     layout_mode: str = "auto",
     show_safe_zones: bool = True,
+    aspect_ratio: str = "9:16",
+    max_words: int = 4,
 ) -> bytes:
     """Render the preview PNG and return its bytes."""
+    rw, rh = map(int, aspect_ratio.split(":"))
+    W, H = 1080, int(1080 * rh / rw)
+    scale = H / 1920
+    effective_size = max(24, int(font_size * scale))
     img = Image.new("RGB", (W, H), (10, 11, 15))
     draw = ImageDraw.Draw(img)
     _vertical_gradient(draw, W, H)
 
-    ui_font = _load_font("Montserrat Black", 30)
-    cap_font = _load_font(font_name, max(24, int(font_size)))
-    banner_font = _load_font(font_name, max(20, int(font_size * 0.66)))
+    ui_font = _load_font("Montserrat Black", max(16, int(30 * scale)))
+    cap_font = _load_font(font_name, effective_size)
+    banner_font = _load_font(font_name, max(20, int(effective_size * 0.66)))
 
     # Simulated phone safe zones (Shorts UI).
     if show_safe_zones:
-        draw.rectangle([0, 0, W, 150], outline=(60, 66, 84), width=2)
-        draw.rectangle([0, H - 330, W, H], outline=(60, 66, 84), width=2)
-        draw.text((24, 108), "TOP UI SAFE AREA", font=ui_font, fill=(90, 98, 120))
-        draw.text((24, H - 300), "BOTTOM UI SAFE AREA", font=ui_font, fill=(90, 98, 120))
+        draw.rectangle([0, 0, W, int(150 * scale)], outline=(60, 66, 84), width=2)
+        draw.rectangle([0, H - int(330 * scale), W, H], outline=(60, 66, 84), width=2)
+        draw.text((24, int(108 * scale)), "TOP UI SAFE AREA", font=ui_font, fill=(90, 98, 120))
+        draw.text((24, H - int(300 * scale)), "BOTTOM UI SAFE AREA", font=ui_font, fill=(90, 98, 120))
 
-    _draw_layout_diagram(draw, layout_mode, ui_font)
+    _draw_layout_diagram(draw, layout_mode, ui_font, W, H, aspect_ratio)
 
     # Headline banner (top third).
     if headline_banner and headline_banner.strip():
         text = headline_banner.strip().upper()
         tw = draw.textlength(text, font=banner_font)
+        if tw > W * .86:
+            banner_font = _load_font(font_name, max(12, int(effective_size * .66 * W * .86 / tw)))
+            tw = draw.textlength(text, font=banner_font)
         pad_x, pad_y = 34, 20
-        bw, bh = tw + pad_x * 2, int(font_size * 0.66) + pad_y * 2
+        bw, bh = tw + pad_x * 2, int(effective_size * 0.66) + pad_y * 2
         bx = (W - bw) / 2
-        by = 300
+        by = int(H * .156)
         draw.rounded_rectangle([bx, by, bx + bw, by + bh], radius=16, fill=(12, 12, 14))
         _text_center(draw, W / 2, by + bh / 2, text, banner_font, _hex_to_rgb("#FFE600"),
                      stroke=3, stroke_fill=(0, 0, 0))
@@ -186,7 +199,11 @@ def render_caption_preview(
     words = caption_text.split()
     if words:
         idx = max(0, min(active_word, len(words) - 1))
-        gap = max(14, int(font_size * 0.22))
+        # Show the caption block containing the selected word, like the render.
+        block_start = (idx // max_words) * max_words
+        words = words[block_start:block_start + max_words]
+        idx -= block_start
+        gap = max(8, int(effective_size * 0.22))
         max_line_w = int(W * 0.90)
 
         def measure(chunk):
@@ -206,10 +223,10 @@ def render_caption_preview(
         worst = max(measure(line) for line in lines)
         if worst > max_line_w:
             scale = max_line_w / worst
-            cap_font = _load_font(font_name, max(24, int(font_size * scale)))
+            cap_font = _load_font(font_name, max(12, int(effective_size * scale)))
 
         y0 = int(H * 0.80)
-        line_h = int((font_size) * 1.18)
+        line_h = int(effective_size * 1.18)
         for li, line in enumerate(lines):
             widths = [draw.textlength(w.upper(), font=cap_font) for w in line]
             total = sum(widths) + gap * (len(line) - 1)
@@ -221,14 +238,14 @@ def render_caption_preview(
                 gi = base + i
                 color = _hex_to_rgb(highlight_color) if gi == idx else _hex_to_rgb(primary_color)
                 draw.text((x, y), w.upper(), font=cap_font, fill=color, anchor="lm",
-                          stroke_width=7, stroke_fill=(0, 0, 0))
+                          stroke_width=max(3, int(7 * H / 1920)), stroke_fill=(0, 0, 0))
                 x += widths[i] + gap
 
     # Corner readout.
     readout = f"{font_name} · {int(font_size)}px · {layout_mode.upper()}"
-    draw.text((24, 54), readout, font=ui_font, fill=(150, 160, 185))
+    draw.text((24, int(54 * H / 1920)), readout, font=ui_font, fill=(150, 160, 185))
 
     import io
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
+    img.save(buf, format="PNG", compress_level=3)
     return buf.getvalue()

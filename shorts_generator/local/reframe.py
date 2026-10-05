@@ -989,7 +989,8 @@ def render_reframe(in_path: str, out_path: str, analysis: MediaAnalysis,
 def reframe_vertical(in_path: str, out_path: str, aspect_ratio: str = "9:16",
                      verbose: bool = True,
                      safe_zone_ratio: Optional[float] = None,
-                     force_layout: Optional[str] = None) -> str:
+                     force_layout: Optional[str] = None,
+                     punch_in: Optional[bool] = None) -> str:
     """Reframe a landscape clip into a vertical clip with a scene-aware camera.
 
     ``force_layout``: 'auto' (classifier), 'track', 'general'/'blur',
@@ -1013,7 +1014,7 @@ def reframe_vertical(in_path: str, out_path: str, aspect_ratio: str = "9:16",
 
     try:
         xs, cam = build_trajectory(analysis, ratio, safe_zone_ratio=safe_zone_ratio)
-        beats = emphasis_times(in_path) if PUNCH_IN else []
+        beats = emphasis_times(in_path) if (PUNCH_IN if punch_in is None else punch_in) else []
         if verbose:
             from collections import Counter
             counts = Counter(analysis.strategies)

@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 2.9.0  
+> **Document Version:** 3.0.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -467,7 +467,16 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
-* **2.9.0** — **Multiple fixed overlays** (e.g. a game logo *and* a viral sticker): the Overlay tab is now a list with add / remove / enable / edit per item, all previewed stacked and chained in a single render pass. **Fixed a real overlay bug**: `rotate=…:ow=rotw(iw):oh=roth(ih)` passed the *image width* as the rotation angle (the helpers take an angle), producing a swapped, cropped canvas — the logo looked fine in the preview but was sliced in the render. The rotated canvas is now computed in Python and passed as explicit `ow`/`oh`. Existing single-overlay settings are auto-migrated to the list.
+* **3.0.0** - **Studio reliability + Motion Studio release.**
+  * **Motion Studio tab** (`motion_studio.py`, `static/motion-tab.js`): drives a local Remotion CLI project (config in `data/motion_config.json`, default port 8761) via `/api/motion/status`, `/api/motion/start` and `/api/motion/import`, importing finished clips straight into the library.
+  * **Storage layer** (`shorts_generator/storage.py`): atomic, temp-file JSON writes with stat-invalidated read snapshots, so a crash mid-write can no longer corrupt `jobs.json` / settings.
+  * **Analysis cache** (`shorts_generator/analysis_cache.py`): reuses completed highlight analysis when the transcript, model and prompts match - duplicate sources and re-runs no longer pay for the LLM twice.
+  * **MediaQueue** (`concurrency.py`): one FIFO worker for native media work with cooperative **cancellation**, instead of one waiting thread per job.
+  * **UI refactor**: `static/index.html` slimmed down; behaviour moved to `static/app.js`, `static/studio.js`, `static/studio.css`, `static/motion-tab.js`.
+  * Transcription cache reworked around a content identity, with regression coverage (`tests/test_studio_reliability.py`, 26 tests) plus a Node UI check (`tests/test_studio_ui.cjs`).
+  * Added `python-multipart` and `pydantic` to `requirements-local.txt` for multipart uploads.
+* **2.9.1** - Overlay UI fix: each overlay row has its own image picker; the upload control moved to the Overlays card header; `+ Add overlay` picks an image that isn't already used.
+* **2.9.0** - **Multiple fixed overlays** (e.g. a game logo *and* a viral sticker): the Overlay tab is now a list with add / remove / enable / edit per item, all previewed stacked and chained in a single render pass. **Fixed a real overlay bug**: `rotate=…:ow=rotw(iw):oh=roth(ih)` passed the *image width* as the rotation angle (the helpers take an angle), producing a swapped, cropped canvas — the logo looked fine in the preview but was sliced in the render. The rotated canvas is now computed in Python and passed as explicit `ow`/`oh`. Existing single-overlay settings are auto-migrated to the list.
 * **2.8.0** — **Background-music controls in the Create tab**: a volume slider (default 7%), a **Starts at** offset (bounded by the track's real duration) so the music opens on a phrase instead of a hard cut, an automatic fade in/out applied *after* the loop so it never pops, and an **in-UI preview player** that seeks to the chosen start at the chosen volume. `/api/bgm-tracks` now returns durations and `/api/bgm-media/*` streams a track (HTTP 206) for the preview.
 * **2.7.4** — Downloader fix: a link that yt-dlp skips via its dedupe archive is no longer reported as a failure — it completes with *"Nothing new - already downloaded"*, and a new **Force re-download** toggle ignores the archive. Genuine failures now surface yt-dlp's real error text. Also skips counting files that don't exist on disk.
 * **2.7.3** — **WhatsApp/editor compatibility**: the Downloader now prefers H.264 (`avc1`) + AAC at the source and, with the new *WhatsApp-safe* toggle (default on), re-encodes anything still VP9/AV1 to `libx264 + aac / yuv420p / +faststart`. Adds `tools/make_compatible.py` to fix existing footage in bulk (52 Instagram clips converted).

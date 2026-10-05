@@ -45,6 +45,8 @@ def call_deepseek_llm(prompt: str) -> str:
         model = "deepseek-v4.1-flash"
 
     client = OpenAI(
+        timeout=90.0,
+        max_retries=2,
         api_key=api_key,
         base_url=base_url,
         default_headers=default_headers if default_headers else None,
@@ -80,9 +82,9 @@ def call_openai_llm(prompt: str) -> str:
             "    pip install -r requirements-local.txt"
         ) from e
 
-    client = OpenAI(api_key=require_openai_key())
+    client = OpenAI(api_key=require_openai_key(), timeout=90.0, max_retries=2)
     response = client.chat.completions.create(
-        model=OPENAI_MODEL,
+        model=os.getenv("OPENAI_MODEL", OPENAI_MODEL),
         temperature=0.7,
         messages=[{"role": "user", "content": prompt}],
     )
@@ -101,7 +103,7 @@ def call_gemini_llm(prompt: str) -> str:
 
     client = genai.Client(api_key=require_gemini_key())
     response = client.models.generate_content(
-        model=GEMINI_MODEL,
+        model=os.getenv("GEMINI_MODEL", GEMINI_MODEL),
         contents=prompt,
         config={
             "temperature": 0.2,

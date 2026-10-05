@@ -8,11 +8,25 @@ Pipeline per highlight:
 
 import os
 import shutil
+import tempfile
+import uuid
 from typing import Any, Dict, List, Optional
 
 from ..config import LOCAL_OUTPUT_DIR, SMOOTHING_FACTOR
 from .mediapipe_cropper import crop_vertical_mediapipe, cut_subclip
 from .subtitles import apply_kinetic_captions
+
+
+def _publish_output(source_path: str, out_path: str) -> None:
+    """Publish without copying on NTFS, refusing even a concurrent overwrite."""
+    try:
+        os.link(source_path, out_path)
+    except FileExistsError:
+        raise
+    except OSError:
+        # Filesystems without hard links still get an exclusive destination.
+        with open(source_path, "rb") as source, open(out_path, "xb") as destination:
+            shutil.copyfileobj(source, destination)
 
 
 def _slice_transcript_for_clip(
@@ -84,15 +98,18 @@ def crop_clip_local(
     bgm_volume: float = 0.07,
     bgm_start: float = 0.0,
     bgm_fade: float = 0.6,
+    punch_in: Optional[bool] = None,
+    smoothing_factor: Optional[float] = None,
 ) -> str:
     """Cut, MediaPipe reframe, burn kinetic subtitles, mix subtle BGM, and prepend hyped hook intro card."""
-    cut_path = out_path + ".cut.mp4"
-    reframed_path = out_path + ".reframed.mp4"
-    subbed_path = out_path + ".subbed.mp4"
-    bgm_path = out_path + ".bgm.mp4"
-    intro_path = out_path + ".intro.mp4"
-    staged_path = out_path + ".staged.mp4"
-    loud_path = out_path + ".loud.mp4"
+    if os.path.exists(out_path):
+        raise FileExistsError(f"Output already exists and was preserved: {out_path}")
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    scratch = tempfile.TemporaryDirectory(prefix=".render-", dir=os.path.dirname(os.path.abspath(out_path)))
+    cut_path, reframed_path, subbed_path, bgm_path, intro_path, staged_path, loud_path = (
+        os.path.join(scratch.name, name + ".mp4")
+        for name in ("cut", "reframed", "subbed", "bgm", "intro", "staged", "loud")
+    )
 
     try:
         # Step 1: Subclip extraction with sample-accurate audio sync
@@ -105,8 +122,9 @@ def crop_clip_local(
             cut_path,
             reframed_path,
             aspect_ratio=aspect_ratio,
-            smoothing_factor=SMOOTHING_FACTOR,
+            smoothing_factor=smoothing_factor if smoothing_factor is not None else float(os.getenv("SMOOTHING_FACTOR", str(SMOOTHING_FACTOR))),
             layout_mode=layout_mode,
+            punch_in=punch_in,
         )
 
         # Step 3: Kinetic Subtitle Burn-In (Dynamic font, word-level pop & highlight)
@@ -149,28 +167,23 @@ def crop_clip_local(
                 print("[clip] Prepending fast hook intro card to short...", flush=True)
                 prepend_hook_to_video(intro_card, bgm_path, staged)
             else:
-                shutil.copy2(bgm_path, staged)
+                staged = bgm_path
         else:
-            shutil.copy2(bgm_path, staged)
+            staged = bgm_path
 
         # Step 6: Social loudness normalization (-14 LUFS, video stream-copied)
         try:
             from .voiceover import normalize_loudness
             normalize_loudness(staged, loud_path, target_lufs=-14.0)
-            shutil.copy2(loud_path, out_path)
+            ready = loud_path
         except Exception as e:  # noqa: BLE001
             print(f"[clip] Loudness normalization skipped ({e}).", flush=True)
-            if os.path.abspath(staged) != os.path.abspath(out_path):
-                shutil.copy2(staged, out_path)
+            ready = staged
+        _publish_output(ready, out_path)
 
     finally:
-        # Cleanup intermediate temporary files
-        for p in (cut_path, reframed_path, subbed_path, bgm_path, intro_path, staged_path, loud_path):
-            if os.path.exists(p):
-                try:
-                    os.remove(p)
-                except Exception:
-                    pass
+        # Only this invocation's private scratch directory is cleaned up.
+        scratch.cleanup()
 
     return out_path
 
@@ -187,13 +200,13 @@ def crop_highlights_local(
     layout_mode: str = "auto",
 ) -> List[Dict]:
     """Process all highlights sequentially and output finalized Shorts."""
-    import shutil
     out_dir = out_dir or LOCAL_OUTPUT_DIR
     os.makedirs(out_dir, exist_ok=True)
     results: List[Dict] = []
 
+    run_id = uuid.uuid4().hex[:12]
     for i, h in enumerate(highlights, 1):
-        out_path = os.path.join(out_dir, f"short_{i:02d}.mp4")
+        out_path = os.path.join(out_dir, f"short_{run_id}_{i:02d}.mp4")
         title = h.get("title", f"Short {i}")
         voiceover_hook = h.get("voiceover_hook")
         headline_banner = h.get("headline_banner")

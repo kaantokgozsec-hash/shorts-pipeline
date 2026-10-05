@@ -7,6 +7,8 @@ and provides metadata for the dashboard and clipping pipeline.
 import os
 import shutil
 import subprocess
+import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -17,7 +19,8 @@ BGM_DIR.mkdir(parents=True, exist_ok=True)
 SUPPORTED_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
 
 
-def _probe_duration(path: Path) -> float:
+@lru_cache(maxsize=256)
+def _duration_for_file(path: str, size: int, mtime_ns: int) -> float:
     try:
         res = subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -28,6 +31,32 @@ def _probe_duration(path: Path) -> float:
         return round(float((res.stdout or "0").strip() or 0.0), 2)
     except Exception:
         return 0.0
+
+
+def _probe_duration(path: Path) -> float:
+    stat = path.stat()
+    return _duration_for_file(str(path), stat.st_size, stat.st_mtime_ns)
+
+
+def save_uploaded_track(filename: str, content: bytes) -> Dict[str, Any]:
+    """Keep duplicate uploads as separate tracks instead of replacing audio."""
+    BGM_DIR.mkdir(parents=True, exist_ok=True)
+    safe_name = "".join(c for c in Path(filename).name if c.isalnum() or c in ("-", "_", ".")).strip()
+    ext = Path(safe_name).suffix.lower()
+    if ext not in SUPPORTED_EXTENSIONS:
+        raise ValueError(f"Unsupported audio format: {ext}")
+    if not content:
+        raise ValueError("The audio file is empty")
+    dest = BGM_DIR / safe_name
+    while True:
+        try:
+            with dest.open("xb") as stream:
+                stream.write(content)
+            break
+        except FileExistsError:
+            dest = BGM_DIR / f"{Path(safe_name).stem}_{uuid.uuid4().hex[:8]}{ext}"
+    return {"id": dest.stem, "name": dest.stem.replace("_", " ").replace("-", " ").title(),
+            "filename": dest.name, "size_mb": round(dest.stat().st_size / 1048576, 2)}
 
 
 def resolve_bgm_file(name_or_id: str) -> Optional[Path]:

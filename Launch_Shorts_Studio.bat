@@ -1,6 +1,6 @@
 @echo off
 title Autonomous Shorts Studio
-cd /d "C:\Users\Kaan\Desktop\shorts_pipeline"
+cd /d "%~dp0"
 
 echo ======================================================================
 echo   Launching Autonomous Shorts Studio...
@@ -9,6 +9,6 @@ echo ======================================================================
 set "PATH=C:\Users\Kaan\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-9.0.2-full_build\bin;%PATH%"
 
 call .venv\Scripts\activate.bat
-python run_dashboard.py
+python run_dashboard.py %*
 
 pause

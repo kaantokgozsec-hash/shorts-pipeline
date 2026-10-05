@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Literal
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -23,12 +23,14 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request, UploadFile, File
+from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
-from pydantic import BaseModel
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from shorts_generator import bgm_manager, collage, collage_jobs, data_manager, meme_downloader, overlay, pipeline_runner, presets, preview
+import motion_studio
 
 app = FastAPI(
     title="Autonomous Shorts Studio API",
@@ -48,6 +50,8 @@ BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 OUTPUT_DIR = BASE_DIR / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.include_router(motion_studio.router)
 
 
 def _code_fingerprint() -> str:
@@ -59,11 +63,11 @@ def _code_fingerprint() -> str:
     code. We compare this at request time against the value captured at startup.
     """
     h = hashlib.sha1()
-    files = [BASE_DIR / "server.py"] + sorted((BASE_DIR / "shorts_generator").rglob("*.py"))
+    files = [BASE_DIR / "server.py", BASE_DIR / "motion_studio.py"] + sorted((BASE_DIR / "shorts_generator").rglob("*.py"))
     for p in files:
         try:
             st = p.stat()
-            h.update(f"{p.name}:{int(st.st_mtime)}:{st.st_size}".encode())
+            h.update(f"{p.relative_to(BASE_DIR)}:{st.st_mtime_ns}:{st.st_size}".encode())
         except OSError:
             continue
     return h.hexdigest()[:12]
@@ -71,6 +75,7 @@ def _code_fingerprint() -> str:
 
 START_CODE_FP = _code_fingerprint()
 STARTED_AT = time.strftime("%Y-%m-%d %H:%M:%S")
+_hardware_cache = {}
 
 
 class SettingsPayload(BaseModel):
@@ -81,7 +86,9 @@ class SettingsPayload(BaseModel):
     gemini_api_key: Optional[str] = ""
     gemini_model: Optional[str] = "gemini-2.5-flash"
     openai_api_key: Optional[str] = ""
-    whisper_device: Optional[str] = "cuda"
+    openai_model: Optional[str] = "gpt-4o-mini"
+    whisper_model: Optional[str] = "base"
+    whisper_device: Optional[Literal["auto", "cpu", "cuda"]] = "cuda"
     smoothing_factor: Optional[float] = 0.08
     default_layout_mode: Optional[str] = "auto"
     default_aspect_ratio: Optional[str] = "9:16"
@@ -92,19 +99,22 @@ class SettingsPayload(BaseModel):
 
 class CreateJobRequest(BaseModel):
     url: str
-    num_clips: int = 3
-    aspect_ratio: str = "9:16"
-    font_name: Optional[str] = "The Bold Font"
+    num_clips: int = Field(default=3, ge=1, le=50)
+    aspect_ratio: str = Field(default="9:16", pattern=r"^[1-9]\d{0,2}:[1-9]\d{0,2}$")
+    font_name: Optional[str] = None
     bgm_type: Optional[str] = "snowfall_ambient"
-    bgm_volume: Optional[float] = 0.07
-    bgm_start: Optional[float] = 0.0
-    bgm_fade: Optional[float] = 0.6
+    bgm_volume: Optional[float] = Field(default=0.07, ge=0, le=1)
+    bgm_start: Optional[float] = Field(default=0.0, ge=0)
+    bgm_fade: Optional[float] = Field(default=0.6, ge=0, le=30)
     voice_name: Optional[str] = "en-US-AndrewMultilingualNeural"
     layout_mode: Optional[str] = "auto"
     caption_preset: Optional[str] = "classic"
-    caption_size: Optional[int] = 72
-    caption_color: Optional[str] = "#FFFFFF"
-    highlight_color: Optional[str] = "#FFE600"
+    caption_size: Optional[int] = Field(default=None, ge=24, le=200)
+    caption_color: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    highlight_color: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    punch_in: bool = True
+    smoothing_factor: Optional[float] = Field(default=None, ge=0.02, le=0.3)
+    force_analysis: bool = False
 
 
 @app.on_event("startup")
@@ -113,6 +123,10 @@ def startup():
     data_manager.load_settings()
     collage_jobs.init_storage()
     meme_downloader.init_storage()
+    try:
+        motion_studio.ensure_started()
+    except Exception as error:
+        print(f"[startup] Motion Studio can be started from its tab: {error}", flush=True)
     # Worker threads don't survive a restart: anything still "processing"
     # was killed with the previous process and would hang the UI forever.
     for name, fn in (("clipper", data_manager.recover_orphan_jobs),
@@ -136,40 +150,42 @@ def serve_index():
 
 class PreviewRequest(BaseModel):
     font_name: str = "The Bold Font"
-    font_size: int = 72
+    font_size: int = Field(default=72, ge=24, le=200)
     primary_color: str = "#FFFFFF"
     highlight_color: str = "#FFE600"
     headline_banner: str = "HUGE MISTAKE"
     caption_text: str = "this one change fixed everything"
     active_word: int = 2
     layout_mode: str = "auto"
+    aspect_ratio: Literal["9:16", "4:5", "1:1"] = "9:16"
+    caption_preset: str = "classic"
 
 
 class CollageJobRequest(BaseModel):
-    mode: str = "batch"                    # manual | batch
+    mode: Literal["manual", "batch"] = "batch"
     top_path: Optional[str] = None
     bottom_path: Optional[str] = None
     top_folder: Optional[str] = "Memes"
     bottom_folder: Optional[str] = "Gameplays"
-    count: int = 5
+    count: int = Field(default=5, ge=1, le=100)
     top_muted: bool = False
     bottom_muted: bool = False
-    main_slot: str = "top"                 # top | bottom | auto
+    main_slot: Literal["top", "bottom", "auto"] = "top"
     captions: bool = False
-    fps: int = 60
-    split: float = 0.5                     # top share of the frame (0.2–0.8)
-    randomize: str = "bottom"              # none | top | bottom | both
+    fps: Literal[24, 25, 30, 50, 60] = 60
+    split: float = Field(default=0.5, ge=0.2, le=0.8)
+    randomize: Literal["none", "top", "bottom", "both"] = "bottom"
     include_wishlist: bool = False
     seed: Optional[int] = None
 
 
 class DownloadJobRequest(BaseModel):
-    urls: List[str] = []
+    urls: List[str] = Field(default_factory=list)
     pasted: Optional[str] = None            # raw textarea (one link per line)
     target: Optional[str] = "Memes"         # folder name under the materials root, or an absolute path
-    quality: str = "best"                   # best | 1080 | 720
-    mode: str = "single"                    # single | bulk (whole profile / reels page)
-    playlist_limit: int = 0                 # 0 = unlimited (bulk)
+    quality: Literal["best", "1080", "720"] = "best"
+    mode: Literal["single", "bulk"] = "single"
+    playlist_limit: int = Field(default=0, ge=0, le=10000)
     reels_only: bool = True
     whatsapp_safe: bool = True              # guarantee H.264 + AAC (WhatsApp/editors)
     force: bool = False                     # ignore the dedupe archive (re-download)
@@ -183,7 +199,7 @@ def get_fonts():
 
 @app.get("/api/presets")
 def get_presets():
-    """List the caption style presets (all currently resolve to Classic)."""
+    """List the available caption styles."""
     return {"presets": presets.list_presets(), "default": presets.DEFAULT_PRESET}
 
 
@@ -196,13 +212,15 @@ def get_overlays():
 @app.post("/api/upload-overlay")
 async def upload_overlay(file: UploadFile = File(...)):
     """Upload a new overlay image (PNG/WebP with transparency)."""
-    ext = Path(file.filename).suffix.lower()
+    ext = Path(file.filename or "").suffix.lower()
     if ext not in overlay.IMAGE_EXTS:
         raise HTTPException(status_code=400, detail=f"Unsupported image type {ext}. Use PNG/WebP.")
     try:
         content = await file.read()
         saved = overlay.save_overlay(file.filename, content)
         return {"status": "success", "overlay": saved}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to save overlay: {e}")
 
@@ -213,7 +231,7 @@ def overlay_media(filename: str):
     path = overlay.resolve_image(filename)
     if not path or not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="Overlay image not found")
-    media = "image/png" if path.lower().endswith(".png") else "image/webp"
+    media = {".png":"image/png", ".apng":"image/apng", ".gif":"image/gif", ".webp":"image/webp"}.get(Path(path).suffix.lower(), "image/png")
     return FileResponse(path=path, media_type=media, filename=os.path.basename(path))
 
 
@@ -230,6 +248,8 @@ def preview_caption(req: PreviewRequest):
             caption_text=req.caption_text,
             active_word=req.active_word,
             layout_mode=req.layout_mode,
+            aspect_ratio=req.aspect_ratio,
+            max_words=presets.get_preset(req.caption_preset)["max_words"],
         )
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Preview render failed: {e}")
@@ -239,27 +259,26 @@ def preview_caption(req: PreviewRequest):
 
 @app.get("/api/system")
 def get_system_status():
-    """Detect NVIDIA GPU, CUDA status, and FFmpeg acceleration."""
-    gpu_name = "NVIDIA GeForce RTX 4050 Laptop GPU"
-    has_cuda = True
-    try:
-        res = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
-            capture_output=True,
-            text=True,
-            check=True,
-            encoding="utf-8", errors="replace",
-        )
-        out = res.stdout.strip()
-        if out:
-            gpu_name = out.split(",")[0].strip()
-    except Exception:
-        pass
-
+    """Report actual hardware, caching the subprocess probe for 30 seconds."""
+    now = time.monotonic()
+    if now - _hardware_cache.get("checked_at", -30) >= 30:
+        gpu_name = None
+        try:
+            res = subprocess.run(
+                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                capture_output=True, text=True, check=True, timeout=3,
+                encoding="utf-8", errors="replace",
+            )
+            gpu_name = res.stdout.strip().splitlines()[0] if res.stdout.strip() else None
+        except (OSError, subprocess.SubprocessError):
+            pass
+        _hardware_cache.update(checked_at=now, gpu_name=gpu_name)
     return {
-        "gpu_name": gpu_name,
-        "cuda_available": has_cuda,
-        "ffmpeg_path": shutil.which("ffmpeg") or "Found",
+        "gpu_name": _hardware_cache.get("gpu_name"),
+        "cuda_available": bool(_hardware_cache.get("gpu_name")),
+        "ffmpeg_path": shutil.which("ffmpeg"),
+        "ffprobe_path": shutil.which("ffprobe"),
+        "disk_free_bytes": shutil.disk_usage(OUTPUT_DIR).free,
         "output_directory": str(OUTPUT_DIR),
         "started_at": STARTED_AT,
         "code_stale": _code_fingerprint() != START_CODE_FP,
@@ -273,7 +292,7 @@ def get_settings():
 
 @app.post("/api/settings")
 def update_settings(payload: SettingsPayload):
-    updated = data_manager.save_settings(payload.dict(exclude_unset=True))
+    updated = data_manager.save_settings(payload.model_dump(exclude_unset=True))
     return {"status": "success", "settings": updated}
 
 
@@ -284,6 +303,24 @@ def test_llm_connection(payload: SettingsPayload):
         import uuid
 
         current_settings = data_manager.load_settings()
+        provider = payload.llm_provider or current_settings.get("llm_provider", "deepseek")
+        if provider == "gemini":
+            from google import genai
+            key = payload.gemini_api_key or current_settings.get("gemini_api_key", "")
+            if not key:
+                return {"status": "error", "message": "Enter a Gemini API key first."}
+            model = payload.gemini_model or current_settings.get("gemini_model", "gemini-2.5-flash")
+            with genai.Client(api_key=key, http_options={"timeout": 15000}) as client:
+                reply = client.models.generate_content(model=model, contents="Respond with OK")
+            return {"status": "ok", "message": f"Connected to {model}: {(reply.text or 'OK').strip()}"}
+        if provider == "openai":
+            key = payload.openai_api_key or current_settings.get("openai_api_key", "")
+            if not key:
+                return {"status": "error", "message": "Enter an OpenAI API key first."}
+            model = payload.openai_model or current_settings.get("openai_model", "gpt-4o-mini")
+            with OpenAI(api_key=key, timeout=15.0, max_retries=0) as client:
+                reply = client.chat.completions.create(model=model, messages=[{"role": "user", "content": "Respond with OK"}])
+            return {"status": "ok", "message": f"Connected to {model}: {reply.choices[0].message.content or 'OK'}"}
         api_key = (payload.deepseek_api_key or current_settings.get("deepseek_api_key", "")).strip()
         base_url = (payload.deepseek_base_url or current_settings.get("deepseek_base_url", "")).strip()
         model = (payload.deepseek_model or current_settings.get("deepseek_model", "deepseek-v4.1-flash")).strip()
@@ -356,8 +393,84 @@ def test_llm_connection(payload: SettingsPayload):
 
 
 @app.get("/api/jobs")
-def list_jobs():
-    return _decorate_jobs(data_manager.load_jobs())
+def list_jobs(log_limit: int = Query(default=100, ge=0, le=1000)):
+    return _recent_logs(_decorate_jobs(data_manager.load_jobs() + motion_studio.library_jobs()), log_limit)
+
+
+ACTIVE_STATUSES = {"queued", "processing", "cancelling"}
+
+
+def _recent_logs(jobs, limit):
+    for job in jobs:
+        logs = job.get("logs") or []
+        job["log_count"] = len(logs)
+        job["logs"] = logs[-limit:] if limit else []
+    return jobs
+
+
+def _require_job(store, job_id, inactive=False):
+    job = store.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if inactive and job.get("status") in ACTIVE_STATUSES:
+        raise HTTPException(status_code=409, detail="This job is still active. Cancel it and wait for it to stop first.")
+    return job
+
+
+def _cancel_job(store, job_id):
+    with store._lock:
+        job = _require_job(store, job_id)
+        if job.get("status") == "cancelled":
+            return job
+        if job.get("status") not in ACTIVE_STATUSES:
+            raise HTTPException(status_code=409, detail="This job has already finished.")
+        queued = job["status"] == "queued"
+        fields = {"status": "cancelled" if queued else "cancelling",
+                  "log_line": "Cancellation requested. Existing media will be kept."}
+        stage = "Cancelled before execution." if queued else "Stopping after the current stage; finished files will be kept."
+        fields["stage" if store is data_manager else "current_stage"] = stage
+        return store.update_job(job_id, **fields)
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_clip_job(job_id: str):
+    return _cancel_job(data_manager, job_id)
+
+
+@app.post("/api/jobs/{job_id}/retry")
+def retry_clip_job(job_id: str):
+    with data_manager._lock:
+        old = _require_job(data_manager, job_id, inactive=True)
+        options = CreateJobRequest(**{k: v for k, v in old.items() if k in CreateJobRequest.model_fields})
+        return enqueue_job(options)
+
+
+@app.post("/api/collage/jobs/{job_id}/cancel")
+def cancel_collage_job(job_id: str):
+    return _cancel_job(collage_jobs, job_id)
+
+
+@app.post("/api/collage/jobs/{job_id}/retry")
+def retry_collage_job(job_id: str):
+    with collage_jobs._lock:
+        old = _require_job(collage_jobs, job_id, inactive=True)
+        job = collage_jobs.create_job(CollageJobRequest(**old["config"]).model_dump())
+        collage_jobs.launch(job["id"])
+        return job
+
+
+@app.post("/api/downloader/jobs/{job_id}/cancel")
+def cancel_download_job(job_id: str):
+    return _cancel_job(meme_downloader, job_id)
+
+
+@app.post("/api/downloader/jobs/{job_id}/retry")
+def retry_download_job(job_id: str):
+    with meme_downloader._lock:
+        old = _require_job(meme_downloader, job_id, inactive=True)
+        job = meme_downloader.create_job(old["config"])
+        meme_downloader.launch(job["id"])
+        return job
 
 
 def _decorate_jobs(jobs):
@@ -375,7 +488,7 @@ def _decorate_jobs(jobs):
 
 @app.get("/api/jobs/{job_id}")
 def read_job(job_id: str):
-    job = data_manager.get_job(job_id)
+    job = data_manager.get_job(job_id) or next((item for item in motion_studio.library_jobs() if item.get('id') == job_id), None)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     return _decorate_jobs([job])[0]
@@ -386,11 +499,12 @@ def enqueue_job(req: CreateJobRequest):
     if not req.url or not req.url.strip():
         raise HTTPException(status_code=400, detail="Video URL or path is required")
 
+    style = presets.get_preset(req.caption_preset)
     job = data_manager.create_job(
         url=req.url.strip(),
         num_clips=req.num_clips,
         aspect_ratio=req.aspect_ratio,
-        font_name=req.font_name or "The Bold Font",
+        font_name=req.font_name or style["font_name"],
         bgm_type=req.bgm_type or "snowfall_ambient",
         bgm_volume=req.bgm_volume if req.bgm_volume is not None else 0.07,
         bgm_start=req.bgm_start or 0.0,
@@ -398,9 +512,12 @@ def enqueue_job(req: CreateJobRequest):
         voice_name=req.voice_name or "en-US-AndrewMultilingualNeural",
         layout_mode=req.layout_mode or "auto",
         caption_preset=req.caption_preset or "classic",
-        caption_size=req.caption_size or 72,
-        caption_color=req.caption_color or "#FFFFFF",
-        highlight_color=req.highlight_color or "#FFE600",
+        caption_size=req.caption_size or style["font_size"],
+        caption_color=req.caption_color or style["caption_color"],
+        highlight_color=req.highlight_color or style["highlight_color"],
+        punch_in=req.punch_in,
+        smoothing_factor=req.smoothing_factor,
+        force_analysis=req.force_analysis,
     )
     pipeline_runner.launch_job_in_background(job["id"])
     return job
@@ -408,6 +525,7 @@ def enqueue_job(req: CreateJobRequest):
 
 @app.delete("/api/jobs/{job_id}")
 def remove_job(job_id: str):
+    _require_job(data_manager, job_id, inactive=True)
     success = data_manager.delete_job(job_id)
     if not success:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -434,27 +552,21 @@ def bgm_media(filename: str):
 @app.post("/api/upload-bgm")
 async def upload_bgm(file: UploadFile = File(...)):
     """Upload a new custom audio track into assets/bgm."""
-    ext = Path(file.filename).suffix.lower()
+    ext = Path(file.filename or "").suffix.lower()
     if ext not in bgm_manager.SUPPORTED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
             detail=f"Unsupported format {ext}. Supported formats: {sorted(list(bgm_manager.SUPPORTED_EXTENSIONS))}"
         )
 
-    clean_name = "".join(c for c in file.filename if c.isalnum() or c in ("-", "_", ".")).strip()
-    dest_path = bgm_manager.BGM_DIR / clean_name
     try:
         content = await file.read()
-        dest_path.write_bytes(content)
         return {
             "status": "success",
-            "track": {
-                "id": dest_path.stem,
-                "name": dest_path.stem.replace("_", " ").replace("-", " ").title(),
-                "filename": dest_path.name,
-                "size_mb": round(dest_path.stat().st_size / (1024 * 1024), 2),
-            },
+            "track": bgm_manager.save_uploaded_track(file.filename, content),
         }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to save audio file: {e}")
 
@@ -499,8 +611,12 @@ def collage_materials():
 
 
 @app.get("/api/collage/jobs")
-def collage_list_jobs():
-    return collage_jobs.load_jobs()
+def collage_list_jobs(log_limit: int = Query(default=100, ge=0, le=1000)):
+    jobs = collage_jobs.load_jobs()
+    for job in jobs:
+        for result in job.get("results") or []:
+            result["exists"] = bool(result.get("filename")) and (collage_jobs.OUTPUT_DIR / os.path.basename(result["filename"])).is_file()
+    return _recent_logs(jobs, log_limit)
 
 
 @app.get("/api/collage/jobs/{job_id}")
@@ -515,13 +631,14 @@ def collage_read_job(job_id: str):
 def collage_create_job(req: CollageJobRequest):
     if req.mode == "manual" and (not req.top_path or not req.bottom_path):
         raise HTTPException(status_code=400, detail="Manual mode needs a top and a bottom video.")
-    job = collage_jobs.create_job(req.dict())
+    job = collage_jobs.create_job(req.model_dump())
     collage_jobs.launch(job["id"])
     return job
 
 
 @app.delete("/api/collage/jobs/{job_id}")
 def collage_delete_job(job_id: str):
+    _require_job(collage_jobs, job_id, inactive=True)
     if not collage_jobs.delete_job(job_id):
         raise HTTPException(status_code=404, detail="Collage job not found")
     return {"status": "deleted", "id": job_id}
@@ -556,8 +673,8 @@ def downloader_targets():
 
 
 @app.get("/api/downloader/jobs")
-def downloader_list_jobs():
-    return meme_downloader.load_jobs()
+def downloader_list_jobs(log_limit: int = Query(default=100, ge=0, le=1000)):
+    return _recent_logs(meme_downloader.load_jobs(), log_limit)
 
 
 @app.get("/api/downloader/jobs/{job_id}")
@@ -595,6 +712,7 @@ def downloader_create_job(req: DownloadJobRequest):
 
 @app.delete("/api/downloader/jobs/{job_id}")
 def downloader_delete_job(job_id: str):
+    _require_job(meme_downloader, job_id, inactive=True)
     if not meme_downloader.delete_job(job_id):
         raise HTTPException(status_code=404, detail="Download job not found")
     return {"status": "deleted", "id": job_id}

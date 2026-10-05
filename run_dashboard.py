@@ -2,10 +2,10 @@
 
 Starts FastAPI Uvicorn server on port 8555 and automatically launches the browser.
 
-Port handling is done here in Python (NOT in the .bat) so it is reliable on any
-Windows display language: the earlier batch approach matched the literal word
-"LISTENING", and `netstat` localises that word on non-English Windows. Here we
-find the owning PID by port number instead.
+An existing Studio instance is reused so double-clicking the launcher never
+interrupts renders. Use --restart to replace an idle instance after code changes;
+active jobs and unrelated port owners are protected. PID lookup is independent
+of the Windows display language.
 """
 
 import os
@@ -16,6 +16,9 @@ import sys
 import threading
 import time
 import webbrowser
+import argparse
+import json
+from urllib.request import urlopen
 
 import uvicorn
 
@@ -222,6 +225,9 @@ def _open_browser():
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Launch Shorts Studio without interrupting running jobs.")
+    parser.add_argument("--restart", action="store_true", help="Restart an idle Studio instance to load code changes")
+    args = parser.parse_args()
     _setup_logging()
     _quiet_asyncio()
     print("=" * 70)
@@ -229,7 +235,33 @@ def main():
     print(f"  Starting local dashboard server at http://{HOST}:{PORT}")
     print("=" * 70)
 
-    free_port(PORT)
+    if _port_in_use(PORT):
+        url = f"http://{HOST}:{PORT}"
+        try:
+            with urlopen(url + "/api/system", timeout=3) as response:
+                status = json.load(response)
+            expected = os.path.normcase(os.path.join(os.path.dirname(os.path.abspath(__file__)), "output"))
+            if os.path.normcase(status.get("output_directory", "")) != expected:
+                raise ValueError("a different application is using the port")
+            if args.restart:
+                for endpoint in ("/api/jobs", "/api/collage/jobs", "/api/downloader/jobs"):
+                    with urlopen(url + endpoint, timeout=3) as response:
+                        jobs = json.load(response)
+                    if any(job.get("status") in ("queued", "processing", "cancelling") for job in jobs):
+                        print("[launch] Studio has active jobs. Keeping them running and opening the dashboard.")
+                        webbrowser.open(url)
+                        return
+                free_port(PORT)
+                if _port_in_use(PORT):
+                    raise RuntimeError("the previous Studio instance could not be stopped")
+            else:
+                print("[launch] Studio is already running. Opening its existing dashboard.")
+                if status.get("code_stale"):
+                    print("[launch] Code changes are available. When jobs finish, run: python run_dashboard.py --restart")
+                webbrowser.open(url)
+                return
+        except Exception as exc:
+            raise SystemExit(f"[launch] Port {PORT} is occupied; no process was interrupted. {exc}") from exc
 
     threading.Thread(target=_open_browser, daemon=True).start()
 

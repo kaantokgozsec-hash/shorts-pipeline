@@ -3,6 +3,7 @@
 Reads a local media file and returns the same shape the highlight generator
 expects: {duration, segments[start, end, text]}.
 """
+import hashlib
 import json
 import os
 import re
@@ -10,18 +11,54 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from ..config import LOCAL_OUTPUT_DIR, LOCAL_WHISPER_DEVICE, LOCAL_WHISPER_MODEL
+from ..storage import atomic_write_text
+from ..concurrency import HEAVY_LOCK
+
+_MODEL = None
+_MODEL_KEY = None
 
 
-def _transcript_cache_path(media_path: str) -> Path:
+def _get_model(model_name, device, compute_type):
+    global _MODEL, _MODEL_KEY
+    key = (model_name, device, compute_type)
+    if _MODEL_KEY != key or _MODEL is None:
+        import gc
+        from faster_whisper import WhisperModel
+        _MODEL = None
+        _MODEL_KEY = None
+        gc.collect()
+        _MODEL = WhisperModel(model_name, device=device, compute_type=compute_type)
+        _MODEL_KEY = key
+    return _MODEL
+
+
+def _cache_identity(media_path, language):
+    path = Path(media_path).resolve()
+    stat = path.stat()
+    return {"path": os.path.normcase(str(path)), "size": stat.st_size,
+            "mtime_ns": stat.st_mtime_ns,
+            "model": os.getenv("LOCAL_WHISPER_MODEL", LOCAL_WHISPER_MODEL),
+            "language": language or None,
+            "vad": os.getenv("LOCAL_WHISPER_VAD_FILTER", "false"),
+            "vad_parameters": os.getenv("LOCAL_WHISPER_VAD_PARAMETERS", ""),
+            "version": 2}
+
+
+def _transcript_cache_path(media_path: str, language: Optional[str] = None) -> Path:
     """Return the .srt cache path for a media file."""
     cache_dir = Path(LOCAL_OUTPUT_DIR)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    return cache_dir / (Path(media_path).stem + ".srt")
+    identity = os.path.normcase(str(Path(media_path).resolve()))
+    options = [identity, os.getenv("LOCAL_WHISPER_MODEL", LOCAL_WHISPER_MODEL), language,
+               os.getenv("LOCAL_WHISPER_VAD_FILTER", "false"),
+               os.getenv("LOCAL_WHISPER_VAD_PARAMETERS", "")]
+    digest = hashlib.sha256(json.dumps(options).encode("utf-8")).hexdigest()[:16]
+    return cache_dir / (Path(media_path).stem[:96] + "_" + digest + ".srt")
 
 
-def _transcript_json_path(media_path: str) -> Path:
+def _transcript_json_path(media_path: str, language: Optional[str] = None) -> Path:
     """Sidecar cache that preserves word-level timestamps (the .srt cannot)."""
-    srt = _transcript_cache_path(media_path)
+    srt = _transcript_cache_path(media_path, language)
     return srt.with_name(srt.stem + ".words.json")
 
 
@@ -45,7 +82,8 @@ def _parse_srt_timestamp(value: str) -> float:
 
 
 def _write_srt_cache(media_path: str, transcript: Dict) -> Path:
-    cache_path = _transcript_cache_path(media_path)
+    language = (transcript.get("_cache") or {}).get("language")
+    cache_path = _transcript_cache_path(media_path, language)
     lines = []
     for idx, segment in enumerate(transcript.get("segments", []), start=1):
         start = _format_srt_timestamp(float(segment["start"]))
@@ -56,13 +94,11 @@ def _write_srt_cache(media_path: str, transcript: Dict) -> Path:
         lines.append(text)
         lines.append("")
 
-    cache_path.write_text("\n".join(lines), encoding="utf-8")
+    atomic_write_text(cache_path, "\n".join(lines))
     # Persist the full transcript (with word timestamps) so cache hits keep
     # karaoke-quality captions instead of degrading to whole-segment lines.
     try:
-        _transcript_json_path(media_path).write_text(
-            json.dumps(transcript, ensure_ascii=False), encoding="utf-8"
-        )
+        atomic_write_text(_transcript_json_path(media_path, language), json.dumps(transcript, ensure_ascii=False))
     except Exception as e:  # noqa: BLE001
         print(f"[transcribe/local] could not write word cache: {e}", flush=True)
     return cache_path
@@ -97,47 +133,44 @@ def _load_srt_cache(cache_path: Path) -> Dict:
 
 
 def _resolve_device() -> str:
-    if LOCAL_WHISPER_DEVICE != "auto":
-        return LOCAL_WHISPER_DEVICE
+    requested = os.getenv("LOCAL_WHISPER_DEVICE", LOCAL_WHISPER_DEVICE)
+    if requested != "auto":
+        return requested
     try:
-        import torch  # type: ignore
-        if torch.cuda.is_available():
-            # Test that CUDA actually works (catches missing cuBLAS/cuDNN libs)
-            torch.zeros(1, device="cuda")
+        import ctranslate2
+        if ctranslate2.get_cuda_device_count() > 0:
             return "cuda"
     except (ImportError, OSError, RuntimeError):
         pass
     return "cpu"
 
 
-def transcribe_local(
+def _transcribe_local(
     media_path: str,
     language: Optional[str] = None,
     progress_callback: Optional[object] = None,
 ) -> Dict:
     """Run faster-whisper on a local file path, caching the result as .srt."""
-    cache_path = _transcript_cache_path(media_path)
-    json_path = _transcript_json_path(media_path)
+    identity = _cache_identity(media_path, language)
+    model_name = identity["model"]
+    cache_path = _transcript_cache_path(media_path, language)
+    json_path = _transcript_json_path(media_path, language)
     source_mtime = os.path.getmtime(media_path) if os.path.exists(media_path) else 0.0
 
     cached = None
     if json_path.exists() and json_path.stat().st_mtime >= source_mtime:
         try:
             loaded = json.loads(json_path.read_text(encoding="utf-8"))
-            if loaded.get("segments") and loaded.get("duration", 0) > 0:
+            if loaded.get("_cache") == identity and loaded.get("segments") and loaded.get("duration", 0) > 0:
                 cached = loaded
         except Exception:
             cached = None
-    if cached is None and cache_path.exists() and cache_path.stat().st_mtime >= source_mtime:
-        cached = _load_srt_cache(cache_path)
 
     if cached is not None:
         has_words = any(s.get("words") for s in cached["segments"])
         require_words = os.getenv("TRANSCRIBE_REQUIRE_WORDS", "true").strip().lower() != "false"
         if not cached.get("segments") or cached.get("duration", 0.0) <= 0.0:
-            print(f"[transcribe/local] cache is empty/invalid, deleting: {cache_path}", flush=True)
-            cache_path.unlink(missing_ok=True)
-            json_path.unlink(missing_ok=True)
+            print(f"[transcribe/local] cache is empty/invalid, regenerating: {cache_path}", flush=True)
         elif require_words and not has_words:
             # A cache hit from before the word-level sidecar existed would make
             # every caption a whole sentence. Re-transcribe once to restore
@@ -147,8 +180,6 @@ def transcribe_local(
                 "(pre-2.3 cache) — re-transcribing once for karaoke captions...",
                 flush=True,
             )
-            cache_path.unlink(missing_ok=True)
-            json_path.unlink(missing_ok=True)
         else:
             print(
                 f"[transcribe/local] {len(cached['segments'])} cached segments, "
@@ -172,7 +203,7 @@ def transcribe_local(
 
     device = _resolve_device()
     compute_type = "float16" if device == "cuda" else "int8"
-    print(f"[transcribe/local] faster-whisper model={LOCAL_WHISPER_MODEL} device={device}", flush=True)
+    print(f"[transcribe/local] faster-whisper model={model_name} device={device}", flush=True)
 
     from ..config import LOCAL_WHISPER_VAD_FILTER, LOCAL_WHISPER_VAD_PARAMETERS, setup_cuda_dll_paths
     setup_cuda_dll_paths()
@@ -184,21 +215,23 @@ def transcribe_local(
         "word_timestamps": True,
         "condition_on_previous_text": False,
     }
-    if LOCAL_WHISPER_VAD_FILTER:
+    vad_enabled = os.getenv("LOCAL_WHISPER_VAD_FILTER", str(LOCAL_WHISPER_VAD_FILTER)).lower() == "true"
+    vad_raw = os.getenv("LOCAL_WHISPER_VAD_PARAMETERS", "")
+    if vad_enabled:
         transcribe_kwargs["vad_filter"] = True
-        transcribe_kwargs["vad_parameters"] = LOCAL_WHISPER_VAD_PARAMETERS
+        transcribe_kwargs["vad_parameters"] = json.loads(vad_raw) if vad_raw else LOCAL_WHISPER_VAD_PARAMETERS
     else:
         transcribe_kwargs["vad_filter"] = False
 
     try:
-        model = WhisperModel(LOCAL_WHISPER_MODEL, device=device, compute_type=compute_type)
+        model = _get_model(model_name, device, compute_type)
         segments_iter, info = model.transcribe(**transcribe_kwargs)
     except Exception as cuda_init_err:
         if device == "cuda":
             print(f"[transcribe/local] CUDA initialization failed ({cuda_init_err}), falling back to CPU...", flush=True)
             device = "cpu"
             compute_type = "int8"
-            model = WhisperModel(LOCAL_WHISPER_MODEL, device=device, compute_type=compute_type)
+            model = _get_model(model_name, device, compute_type)
             segments_iter, info = model.transcribe(**transcribe_kwargs)
         else:
             raise cuda_init_err
@@ -237,7 +270,7 @@ def transcribe_local(
     except Exception as stream_err:
         if device == "cuda":
             print(f"[transcribe/local] CUDA execution error ({stream_err}), retrying on CPU int8...", flush=True)
-            model = WhisperModel(LOCAL_WHISPER_MODEL, device="cpu", compute_type="int8")
+            model = _get_model(model_name, "cpu", "int8")
             fallback_iter, _ = model.transcribe(**transcribe_kwargs)
             segments = _collect_segments(fallback_iter)
         else:
@@ -245,7 +278,14 @@ def transcribe_local(
 
     duration = total_duration or (segments[-1]["end"] if segments else 0.0)
     print(f"[transcribe/local] {len(segments)} segments, {duration:.0f}s of audio", flush=True)
-    transcript = {"duration": duration, "segments": segments}
+    transcript = {"duration": duration, "segments": segments, "_cache": identity}
     cache_path = _write_srt_cache(media_path, transcript)
     print(f"[transcribe/local] wrote cache: {cache_path}", flush=True)
     return transcript
+
+
+def transcribe_local(media_path: str, language: Optional[str] = None,
+                     progress_callback: Optional[object] = None) -> Dict:
+    """Serialize native inference and reuse one model across jobs."""
+    with HEAVY_LOCK:
+        return _transcribe_local(media_path, language, progress_callback)

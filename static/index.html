@@ -259,26 +259,28 @@
       .option-grid { grid-template-columns: 1fr; }
     }
   </style>
+  <link rel="stylesheet" href="/static/studio.css">
 </head>
 <body>
 
   <!-- Sidebar -->
-  <aside class="sidebar">
+  <aside class="sidebar" aria-label="Studio navigation">
     <div class="brand">
       <div class="brand-logo">S</div>
       <div class="brand-text">
         <div class="brand-name">Shorts Studio</div>
-        <div class="brand-tag">LOCAL · v2.3</div>
+        <div class="brand-tag">LOCAL · WORKSPACE</div>
       </div>
     </div>
     <nav class="nav">
-      <button class="nav-item active" data-view="create" onclick="switchView('create')"><span class="ico">◧</span><span>Create</span></button>
-      <button class="nav-item" data-view="collage" onclick="switchView('collage')"><span class="ico">▥</span><span>Collage</span></button>
-      <button class="nav-item" data-view="downloader" onclick="switchView('downloader')"><span class="ico">⤓</span><span>Downloader</span></button>
-      <button class="nav-item" data-view="overlay" onclick="switchView('overlay')"><span class="ico">◉</span><span>Overlay</span></button>
-      <button class="nav-item" data-view="library" onclick="switchView('library')"><span class="ico">▤</span><span>Library</span></button>
-      <button class="nav-item" data-view="settings" onclick="switchView('settings')"><span class="ico">⚙</span><span>Settings</span></button>
-      <button class="nav-item" data-view="guide" onclick="switchView('guide')"><span class="ico">◈</span><span>Guide</span></button>
+      <button class="nav-item active" data-view="create" onclick="switchView('create')"><span class="ico" aria-hidden="true">◧</span><span class="nav-text">Create</span></button>
+      <button class="nav-item" data-view="collage" onclick="switchView('collage')"><span class="ico" aria-hidden="true">▥</span><span class="nav-text">Collage</span></button>
+      <button class="nav-item" data-view="downloader" onclick="switchView('downloader')"><span class="ico" aria-hidden="true">⤓</span><span class="nav-text">Downloader</span></button>
+      <button class="nav-item" data-view="overlay" onclick="switchView('overlay')"><span class="ico" aria-hidden="true">◉</span><span class="nav-text">Overlay</span></button>
+      <button class="nav-item" data-view="motion" onclick="switchView('motion')"><span class="ico" aria-hidden="true">▷</span><span class="nav-text">Motion Studio</span></button>
+      <button class="nav-item" data-view="library" onclick="switchView('library')"><span class="ico" aria-hidden="true">▤</span><span class="nav-text">Library</span></button>
+      <button class="nav-item" data-view="settings" onclick="switchView('settings')"><span class="ico" aria-hidden="true">⚙</span><span class="nav-text">Settings</span></button>
+      <button class="nav-item" data-view="guide" onclick="switchView('guide')"><span class="ico" aria-hidden="true">◈</span><span class="nav-text">Guide</span></button>
     </nav>
     <div class="sidebar-foot">
       <div class="lbl">Engine</div>
@@ -287,7 +289,8 @@
   </aside>
 
   <!-- Main -->
-  <div class="main">
+  <a class="skip-link" href="#main-content">Skip to workspace</a>
+  <main class="main" id="main-content">
     <div class="topbar">
       <div>
         <div class="page-title" id="pageTitle">Create</div>
@@ -313,6 +316,8 @@
               <input type="text" id="urlInput" class="input" autocomplete="off"
                      placeholder="YouTube URL, or a local path (e.g. C:\Videos\podcast.mp4)">
               <div class="hint">Long-form podcasts, interviews, documentaries and webinars work best.</div>
+              <label class="toggle" style="margin-top:12px;"><input type="checkbox" id="forceAnalysisInput"> Request fresh AI picks</label>
+              <div class="hint">Re-runs reuse matching rankings and posting kits. Turn this on to ask the model for new picks.</div>
             </div>
           </div>
 
@@ -331,7 +336,7 @@
                 </div>
                 <div>
                   <label class="label">Aspect ratio</label>
-                  <select id="aspectRatioInput" class="select">
+                  <select id="aspectRatioInput" class="select" onchange="onStyleChange()">
                     <option value="9:16" selected>9:16 — Shorts / Reels / TikTok</option>
                     <option value="4:5">4:5 — feed post</option>
                     <option value="1:1">1:1 — square</option>
@@ -376,7 +381,7 @@
             <div class="card-body">
               <label class="label">Caption preset</label>
               <select id="presetInput" class="select" onchange="applyPreset(this.value)"></select>
-              <div class="hint" id="presetHint">All presets currently use the proven Classic style.</div>
+              <div class="hint" id="presetHint">Choose a style, then fine-tune the font, size and colours.</div>
               <div class="option-grid" style="margin-top:16px;">
                 <div>
                   <label class="label">Caption font</label>
@@ -467,7 +472,7 @@
             <div class="card-body">
               <label class="label">Sample caption</label>
               <input type="text" id="sampleTextInput" class="input" value="this one change fixed everything" oninput="onStyleChange()">
-              <label class="label" style="margin-top:14px;">Headline banner</label>
+              <label class="label" style="margin-top:14px;">Sample headline banner</label>
               <input type="text" id="bannerTextInput" class="input" value="NOBODY TELLS YOU" oninput="onStyleChange()">
               <label class="label" style="margin-top:14px;">Highlighted word index <span id="activeWordValue" class="kbd">3</span></label>
               <input type="range" id="activeWordInput" min="0" max="6" step="1" value="3" oninput="onStyleChange()">
@@ -477,8 +482,7 @@
             <div class="card-body">
               <div class="banner banner-info">
                 <div>
-                  <strong>What you see is what renders.</strong> This still is produced by the same caption
-                  engine that burns the final clip. Framing mode, font, colours and size are applied to the job.
+                  <strong>Tune your caption style.</strong> This style preview shows your font, colours and size. The framing diagram is illustrative; actual framing follows your source footage.
                 </div>
               </div>
             </div>
@@ -608,7 +612,7 @@
             </div>
           </div>
           <div class="card">
-            <div class="card-head"><div class="card-title">Materials in JUPITER_MATERIALS</div></div>
+            <div class="card-head"><div class="card-title">Source materials</div><button class="btn btn-sm" onclick="refreshMaterials()">Refresh materials</button></div>
             <div class="card-body"><div class="mat-list" id="collageMaterials"><div class="hint">Loading…</div></div></div>
           </div>
         </div>
@@ -695,7 +699,7 @@
                 <div class="row">
                   <div class="col">
                     <label class="label">Max items <span class="kbd">0 = all</span></label>
-                    <input type="number" id="dlLimit" class="input" min="0" value="30">
+                    <input type="number" id="dlLimit" class="input" min="0" max="10000" value="30">
                   </div>
                   <div class="col" style="display:flex;align-items:flex-end;padding-bottom:6px;">
                     <label class="toggle"><input type="checkbox" id="dlReelsOnly" checked> Reels / shorts only</label>
@@ -814,11 +818,11 @@
               <span class="badge badge-banner" id="ovStatusBadge">off</span>
             </div>
             <div class="card-body">
-              <div class="ov-stage" id="ovStage" onclick="ovPlace(event)">
+              <div class="ov-stage" id="ovStage" tabindex="0" role="application" aria-label="Overlay canvas. Drag to position. Arrow keys move the selected overlay.">
                 <div class="ov-guides"></div>
                 <div id="ovImgs"></div>
               </div>
-              <div class="hint" style="text-align:center;margin-top:12px;">Click the preview to place the image. It stays fixed on the glass while the video pans or zooms underneath it.</div>
+              <div class="hint" style="text-align:center;margin-top:12px;">Drag on the preview to position the selected overlay. Arrow keys move it; Shift moves it further.</div>
             </div>
           </div>
           <div class="card">
@@ -838,6 +842,12 @@
           <div class="page-sub" id="libraryCount">—</div>
         </div>
         <button class="btn btn-sm" onclick="loadJobs()">Refresh</button>
+      </div>
+      <div class="row" style="margin-bottom:16px;gap:12px;">
+        <input id="librarySearch" class="input" type="search" placeholder="Search titles, hooks or hashtags" aria-label="Search library" oninput="renderJobs(STUDIO_JOBS)">
+        <select id="librarySort" class="select" aria-label="Sort library" style="max-width:180px;" onchange="renderJobs(STUDIO_JOBS)">
+          <option value="newest">Newest first</option><option value="score">Highest score</option>
+        </select>
       </div>
       <div class="gallery" id="shortsGrid"></div>
       <div id="emptyGallery" class="empty">No shorts yet. Create one from the <strong>Create</strong> tab.</div>
@@ -866,21 +876,43 @@
           <div id="geminiFields" style="margin-top:16px;display:none;">
             <label class="label">Gemini API key</label>
             <input type="password" id="setGeminiKey" class="input" placeholder="AIza…">
+            <label class="label" style="margin-top:14px;">Model</label>
+            <input type="text" id="setGeminiModel" class="input" value="gemini-2.5-flash">
+          </div>
+          <div id="openaiFields" style="margin-top:16px;display:none;">
+            <label class="label">OpenAI API key</label>
+            <input type="password" id="setOpenaiKey" class="input" placeholder="sk-…">
+            <label class="label" style="margin-top:14px;">Model</label>
+            <input type="text" id="setOpenaiModel" class="input" value="gpt-4o-mini">
           </div>
         </div>
         <div class="card-body">
           <label class="label">Transcription device</label>
           <select id="setWhisperDevice" class="select">
+            <option value="auto">Auto (GPU with CPU fallback)</option>
             <option value="cuda">CUDA (GPU)</option>
             <option value="cpu">CPU</option>
           </select>
+          <label class="label" style="margin-top:14px;">Transcription model</label>
+          <input type="text" id="setWhisperModel" class="input" value="base" placeholder="tiny / base / small / medium / large-v3">
+          <div class="hint">Larger models trade speed and GPU memory for transcription accuracy. Settings apply to the next job.</div>
         </div>
         <div class="card-body" style="display:flex;justify-content:space-between;align-items:center;">
           <button class="btn" id="testBtn" onclick="testApiConnection()">Test connection</button>
-          <button class="btn btn-primary" onclick="saveSettings()">Save</button>
+          <button class="btn btn-primary" id="settingsSaveBtn" onclick="saveSettings()">Save</button>
         </div>
         <div class="card-body" id="testResultBox" style="display:none;"></div>
       </div>
+    </section>
+
+    <section class="view" id="view-motion">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px;color:var(--muted);font-size:12px;">
+        <span>Jupiter campaign workspace</span>
+        <button class="btn btn-ghost btn-sm" onclick="openMotionStudio(true)">Reconnect editor</button>
+        <a class="btn btn-ghost btn-sm" id="motionFullWindow" target="_blank" rel="noopener">Open full window ↗</a>
+      </div>
+      <div id="motionStatus" class="card" style="padding:24px;">Open Motion Studio to load the editor.</div>
+      <iframe id="motionFrame" title="Jupiter Motion Studio" hidden allow="autoplay; fullscreen" style="width:100%;height:max(930px,calc(100vh - 185px));border:1px solid var(--border);border-radius:12px;background:#101319;"></iframe>
     </section>
 
     <!-- ============ GUIDE ============ -->
@@ -909,1053 +941,11 @@
       </div>
     </section>
 
-    <div class="toast" id="toast"></div>
-  </div>
-
-  <script>
-    const PAGE_META = {
-      create: ['Create', 'Turn a long video into vertically framed shorts'],
-      collage: ['Collage', 'Split-screen brainrot clips — gameplay + memes'],
-      downloader: ['Downloader', 'Stock the meme folders from IG / TikTok / Shorts'],
-      overlay: ['Overlay', 'A fixed image stuck to the glass over every output'],
-      library: ['Library', 'All rendered shorts and their posting kits'],
-      settings: ['Settings', 'Models, keys and hardware'],
-      guide: ['Guide', 'How framing, captions and output work'],
-    };
-    let activeJobId = null;
-    let pollInterval = null;
-    let previewUrl = null;
-    let previewTimer = null;
-
-    window.addEventListener('DOMContentLoaded', () => {
-      fetchSystemStatus();
-      loadFonts();
-      loadSettings();
-      loadBgmTracks();
-      loadJobs();
-      onStyleChange(true);
-      loadCollageMaterials();
-      loadCollageJobs();
-      loadOverlays();
-      loadDownloaderTargets();
-      loadDownloadJobs();
-      setInterval(fetchSystemStatus, 10000);
-    });
-
-    /* ---------- Views ---------- */
-    function switchView(name) {
-      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-      document.getElementById('view-' + name).classList.add('active');
-      document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === name));
-      const meta = PAGE_META[name] || PAGE_META.create;
-      document.getElementById('pageTitle').innerText = meta[0];
-      document.getElementById('pageSub').innerText = meta[1];
-    }
-
-    /* ---------- System ---------- */
-    async function fetchSystemStatus() {
-      try {
-        const res = await fetch('/api/system');
-        const d = await res.json();
-        document.getElementById('gpuText').innerText = d.gpu_name ? `${d.gpu_name}` : 'CPU mode';
-        const pill = document.getElementById('stalePill');
-        if (pill) pill.style.display = d.code_stale ? 'flex' : 'none';
-      } catch (e) {
-        document.getElementById('gpuText').innerText = 'Local engine';
-      }
-    }
-
-    /* ---------- Fonts ---------- */
-    async function loadFonts() {
-      const sel = document.getElementById('fontInput');
-      try {
-        const res = await fetch('/api/fonts');
-        const d = await res.json();
-        sel.innerHTML = '';
-        (d.fonts || []).forEach(f => {
-          const o = document.createElement('option');
-          o.value = f.name; o.innerText = f.name;
-          sel.appendChild(o);
-        });
-        if (!sel.options.length) {
-          ['The Bold Font', 'Anton', 'Bebas Neue', 'Bangers'].forEach(n => {
-            const o = document.createElement('option'); o.value = n; o.innerText = n; sel.appendChild(o);
-          });
-        }
-      } catch (e) {
-        ['The Bold Font', 'Anton', 'Bebas Neue', 'Bangers'].forEach(n => {
-          const o = document.createElement('option'); o.value = n; o.innerText = n; sel.appendChild(o);
-        });
-      }
-      onStyleChange(true);
-      loadPresets();
-    }
-
-    /* ---------- Caption presets ---------- */
-    const PRESET_CACHE = {};
-    async function loadPresets() {
-      const sel = document.getElementById('presetInput');
-      if (!sel) return;
-      try {
-        const res = await fetch('/api/presets');
-        const d = await res.json();
-        sel.innerHTML = '';
-        (d.presets || []).forEach(p => {
-          PRESET_CACHE[p.key] = p;
-          const o = document.createElement('option');
-          o.value = p.key; o.innerText = p.label;
-          sel.appendChild(o);
-        });
-        sel.value = d.default || 'classic';
-        applyPreset(sel.value);
-      } catch (e) { /* presets are optional */ }
-    }
-    function applyPreset(key) {
-      const p = PRESET_CACHE[key];
-      if (!p) return;
-      const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
-      setVal('fontInput', p.font_name);
-      if (p.font_size) {
-        setVal('captionSizeInput', p.font_size);
-        const l = document.getElementById('capSizeValue');
-        if (l) l.innerText = p.font_size + 'px';
-      }
-      setVal('captionColorInput', p.caption_color);
-      setVal('highlightColorInput', p.highlight_color);
-      const hint = document.getElementById('presetHint');
-      if (hint && p.description) hint.innerText = p.description;
-      onStyleChange(true);
-    }
-
-    /* ---------- Live preview ---------- */
-    function onSmoothingInput(v) {
-      document.getElementById('smoothingValue').innerText = Number(v).toFixed(2);
-      document.getElementById('setSmoothing').value = v;
-    }
-    function onCapSizeInput(v) {
-      document.getElementById('capSizeValue').innerText = v + 'px';
-      onStyleChange();
-    }
-    function onStyleChange(immediate) {
-      const badge = document.getElementById('previewBadge');
-      const mode = document.getElementById('layoutModeInput').value;
-      badge.innerText = mode;
-      const hints = {
-        auto: 'Auto studies each shot locally and picks the right treatment: a talking head gets a tracked face crop; animation, screen-share, graphics and action footage keep the whole frame so nothing important is cut off.',
-        track: 'Every shot is cropped to the largest stable face.',
-        wide: 'The whole 16:9 frame is shown at full width over a blurred bed. Nothing is cropped away.',
-        general: 'The frame is enlarged and centred over a blurred bed — good for two-person panels.',
-        center: 'A fixed centred 9:16 crop with no tracking at all.',
-      };
-      document.getElementById('layoutHint').innerText = hints[mode] || hints.auto;
-      const aw = document.getElementById('activeWordInput');
-      document.getElementById('activeWordValue').innerText = aw.value;
-      if (immediate) { renderPreview(); return; }
-      clearTimeout(previewTimer);
-      previewTimer = setTimeout(renderPreview, 260);
-    }
-    async function renderPreview() {
-      const payload = {
-        font_name: document.getElementById('fontInput').value || 'The Bold Font',
-        font_size: parseInt(document.getElementById('captionSizeInput').value, 10) || 72,
-        primary_color: document.getElementById('captionColorInput').value,
-        highlight_color: document.getElementById('highlightColorInput').value,
-        headline_banner: document.getElementById('bannerTextInput').value,
-        caption_text: document.getElementById('sampleTextInput').value || 'your captions look like this',
-        active_word: parseInt(document.getElementById('activeWordInput').value, 10) || 0,
-        layout_mode: document.getElementById('layoutModeInput').value,
-      };
-      try {
-        const res = await fetch('/api/preview-caption', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-        });
-        if (!res.ok) return;
-        const blob = await res.blob();
-        const img = document.getElementById('previewImg');
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        previewUrl = URL.createObjectURL(blob);
-        img.src = previewUrl;
-        document.getElementById('previewMeta').innerText =
-          `${payload.layout_mode} · ${payload.font_name} · ${payload.font_size}px`;
-      } catch (e) { /* preview is best-effort */ }
-    }
-
-    /* ---------- Settings ---------- */
-    async function loadSettings() {
-      try {
-        const res = await fetch('/api/settings');
-        const s = await res.json();
-        document.getElementById('setProvider').value = s.llm_provider || 'deepseek';
-        document.getElementById('setDeepseekKey').value = s.deepseek_api_key || '';
-        document.getElementById('setDeepseekModel').value = s.deepseek_model || 'deepseek-4.1-flash';
-        document.getElementById('setDeepseekBaseUrl').value = s.deepseek_base_url || 'https://api.deepseek.com';
-        document.getElementById('setGeminiKey').value = s.gemini_api_key || '';
-        document.getElementById('setWhisperDevice').value = s.whisper_device || 'cuda';
-        const sm = s.smoothing_factor || 0.08;
-        document.getElementById('smoothingRange').value = sm;
-        document.getElementById('setSmoothing').value = sm;
-        document.getElementById('smoothingValue').innerText = Number(sm).toFixed(2);
-        if (s.default_aspect_ratio) document.getElementById('aspectRatioInput').value = s.default_aspect_ratio;
-        if (s.default_num_clips) document.getElementById('numClipsInput').value = String(s.default_num_clips);
-        if (s.default_layout_mode) document.getElementById('layoutModeInput').value = s.default_layout_mode;
-        document.getElementById('currentEngineLabel').innerText = (s.deepseek_model || 'deepseek-4.1-flash');
-        toggleProviderFields();
-
-        // Fixed screen overlays (list; falls back to the legacy single slot)
-        const ovList = (Array.isArray(s.overlays) && s.overlays.length)
-          ? s.overlays
-          : ((s.overlay && s.overlay.image) ? [s.overlay] : []);
-        if (ovList.length) {
-          OVERLAYS = ovList.map(o => Object.assign({}, OV_DEFAULT, o));
-          OV_ACTIVE = 0;
-          if (document.getElementById('ovList')) {
-            renderOverlayList(); syncOverlayControls(); renderOverlayPreview();
-          }
-        }
-      } catch (e) { console.error('loadSettings', e); }
-    }
-    function toggleProviderFields() {
-      const p = document.getElementById('setProvider').value;
-      document.getElementById('deepseekFields').style.display = p === 'deepseek' ? 'block' : 'none';
-      document.getElementById('geminiFields').style.display = p === 'gemini' ? 'block' : 'none';
-    }
-    async function saveSettings() {
-      const payload = {
-        llm_provider: document.getElementById('setProvider').value,
-        deepseek_api_key: document.getElementById('setDeepseekKey').value.trim(),
-        deepseek_model: document.getElementById('setDeepseekModel').value.trim(),
-        deepseek_base_url: document.getElementById('setDeepseekBaseUrl').value.trim(),
-        gemini_api_key: document.getElementById('setGeminiKey').value.trim(),
-        whisper_device: document.getElementById('setWhisperDevice').value,
-        smoothing_factor: parseFloat(document.getElementById('smoothingRange').value) || 0.08,
-        default_aspect_ratio: document.getElementById('aspectRatioInput').value,
-        default_num_clips: parseInt(document.getElementById('numClipsInput').value, 10) || 3,
-        default_layout_mode: document.getElementById('layoutModeInput').value,
-      };
-      try {
-        const res = await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        if (res.ok) { showToast('Settings saved', 'ok'); loadSettings(); }
-        else { showToast('Could not save settings', 'bad'); }
-      } catch (e) { showToast('Failed to save settings', 'bad'); }
-    }
-    async function testApiConnection() {
-      const box = document.getElementById('testResultBox');
-      const btn = document.getElementById('testBtn');
-      btn.disabled = true; btn.innerText = 'Testing…';
-      box.style.display = 'block';
-      box.innerHTML = '<div class="banner banner-info">Contacting model endpoint…</div>';
-      const payload = {
-        llm_provider: document.getElementById('setProvider').value,
-        deepseek_api_key: document.getElementById('setDeepseekKey').value.trim(),
-        deepseek_model: document.getElementById('setDeepseekModel').value.trim(),
-        deepseek_base_url: document.getElementById('setDeepseekBaseUrl').value.trim(),
-      };
-      try {
-        const res = await fetch('/api/test-llm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        const d = await res.json();
-        box.innerHTML = `<div class="banner ${d.status === 'ok' ? 'banner-ok' : 'banner-err'}">${escapeHtml(d.message)}</div>`;
-      } catch (e) {
-        box.innerHTML = `<div class="banner banner-err">Network error: ${escapeHtml(String(e))}</div>`;
-      } finally { btn.disabled = false; btn.innerText = 'Test connection'; }
-    }
-
-    /* ---------- BGM ---------- */
-    async function loadBgmTracks(preferredId) {
-      try {
-        const res = await fetch('/api/bgm-tracks');
-        if (!res.ok) return;
-        const tracks = await res.json();
-        const sel = document.getElementById('bgmInput');
-        const cur = preferredId || sel.value || 'snowfall_ambient';
-        sel.innerHTML = '';
-        const none = document.createElement('option');
-        none.value = 'none'; none.innerText = 'None — add sound in the app';
-        sel.appendChild(none);
-        tracks.forEach(t => {
-          const o = document.createElement('option');
-          o.value = t.id; o.innerText = t.name + (t.size_mb > 0 ? ` · ${t.size_mb} MB` : '');
-          if (t.id === cur) o.selected = true;
-          sel.appendChild(o);
-        });
-        if (cur === 'snowfall_ambient') sel.value = 'snowfall_ambient';
-        BGM_TRACKS = tracks;
-        onBgmChange();
-      } catch (e) { console.error('loadBgmTracks', e); }
-    }
-
-    /* ---------- BGM volume / start / live preview ---------- */
-    let BGM_TRACKS = [];
-
-    function _bgmTrack(id) {
-      return BGM_TRACKS.find(t => t.id === (id || document.getElementById('bgmInput').value)) || null;
-    }
-
-    function onBgmChange() {
-      const track = _bgmTrack();
-      const isNone = !track || track.id === 'none' || !track.filename;
-      const controls = document.getElementById('bgmControls');
-      const startSlider = document.getElementById('bgmStart');
-      const dur = track && track.duration ? track.duration : 60;
-
-      startSlider.max = String(Math.max(1, Math.floor(dur)));
-      if (parseFloat(startSlider.value) > dur) startSlider.value = '0';
-      onBgmStart(startSlider.value);
-      onBgmVolume(document.getElementById('bgmVolume').value);
-
-      controls.style.opacity = isNone ? '0.45' : '1';
-      document.getElementById('bgmPreviewBtn').disabled = isNone;
-      if (isNone) stopBgmPreview();
-    }
-
-    function onBgmVolume(v) {
-      const pct = parseInt(v, 10);
-      document.getElementById('bgmVolumeValue').innerText = pct + '%';
-      const audio = document.getElementById('bgmAudio');
-      if (audio) audio.volume = Math.min(1, pct / 100);
-    }
-
-    function onBgmStart(v) {
-      document.getElementById('bgmStartValue').innerText = parseFloat(v).toFixed(1) + 's';
-      const audio = document.getElementById('bgmAudio');
-      if (audio && audio.src && !audio.paused) {
-        try { audio.currentTime = parseFloat(v); } catch (e) { /* ignore */ }
-      }
-    }
-
-    function stopBgmPreview() {
-      const audio = document.getElementById('bgmAudio');
-      if (audio) { try { audio.pause(); } catch (e) { /* ignore */ } }
-      const btn = document.getElementById('bgmPreviewBtn');
-      if (btn) btn.innerHTML = '&#9654; Preview music';
-    }
-
-    function toggleBgmPreview() {
-      const audio = document.getElementById('bgmAudio');
-      const btn = document.getElementById('bgmPreviewBtn');
-      const track = _bgmTrack();
-      if (!track || !track.filename) { showToast('Pick a music track first', 'bad'); return; }
-
-      if (!audio.paused) { stopBgmPreview(); return; }
-
-      audio.src = '/api/bgm-media/' + encodeURIComponent(track.filename);
-      audio.volume = Math.min(1, (parseInt(document.getElementById('bgmVolume').value, 10) || 0) / 100);
-      try { audio.currentTime = parseFloat(document.getElementById('bgmStart').value) || 0; } catch (e) { /* ignore */ }
-      audio.onended = stopBgmPreview;
-      audio.play().then(() => { btn.innerHTML = '&#9632; Stop preview'; })
-        .catch(e => showToast('Preview failed: ' + e.message, 'bad'));
-    }
-    async function openBgmFolder() {
-      try {
-        const res = await fetch('/api/open-bgm-folder', { method: 'POST' });
-        if (res.ok) { showToast('Opened music folder', 'ok'); setTimeout(() => loadBgmTracks(), 2500); }
-        else showToast('Could not open music folder', 'bad');
-      } catch (e) { showToast('Could not open music folder', 'bad'); }
-    }
-    async function uploadBgmFile(input) {
-      if (!input.files || !input.files.length) return;
-      const fd = new FormData(); fd.append('file', input.files[0]);
-      try {
-        showToast(`Uploading ${input.files[0].name}…`);
-        const res = await fetch('/api/upload-bgm', { method: 'POST', body: fd });
-        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || 'Upload failed'); }
-        const d = await res.json();
-        showToast(`Added "${d.track.name}"`, 'ok');
-        await loadBgmTracks(d.track.id);
-      } catch (e) { showToast('Upload failed: ' + e.message, 'bad'); }
-      finally { input.value = ''; }
-    }
-
-    /* ---------- Jobs ---------- */
-    async function submitClippingJob() {
-      const url = document.getElementById('urlInput').value.trim();
-      if (!url) { showToast('Enter a video URL or path first', 'bad'); switchView('create'); return; }
-      const btn = document.getElementById('startBtn');
-      btn.disabled = true; btn.innerText = 'Starting…';
-      const payload = {
-        url,
-        num_clips: parseInt(document.getElementById('numClipsInput').value, 10),
-        aspect_ratio: document.getElementById('aspectRatioInput').value,
-        font_name: document.getElementById('fontInput').value,
-        bgm_type: document.getElementById('bgmInput').value,
-        bgm_volume: (parseInt(document.getElementById('bgmVolume').value, 10) || 0) / 100,
-        bgm_start: parseFloat(document.getElementById('bgmStart').value) || 0,
-        voice_name: document.getElementById('voiceInput').value,
-        layout_mode: document.getElementById('layoutModeInput').value,
-        caption_preset: document.getElementById('presetInput').value,
-        caption_size: parseInt(document.getElementById('captionSizeInput').value, 10),
-        caption_color: document.getElementById('captionColorInput').value,
-        highlight_color: document.getElementById('highlightColorInput').value,
-      };
-      try {
-        const res = await fetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || `Server error ${res.status}`); }
-        const job = await res.json();
-        document.getElementById('urlInput').value = '';
-        activeJobId = job.id;
-        renderActiveJob(job);
-        startPolling();
-        showToast('Job started', 'ok');
-      } catch (e) {
-        showToast('Failed to start: ' + e.message, 'bad');
-      } finally {
-        btn.disabled = false; btn.innerText = 'Run pipeline';
-      }
-    }
-
-    async function loadJobs() {
-      try {
-        const res = await fetch('/api/jobs');
-        const jobs = await res.json();
-        renderJobs(jobs);
-        const running = jobs.find(j => j.status === 'processing' || j.status === 'queued');
-        if (running) {
-          activeJobId = running.id; renderActiveJob(running);
-          if (!pollInterval) startPolling();
-        } else if (activeJobId) {
-          const done = jobs.find(j => j.id === activeJobId);
-          if (done) renderActiveJob(done);
-        }
-      } catch (e) { console.error('loadJobs', e); }
-    }
-
-    function renderActiveJob(job) {
-      const card = document.getElementById('activeJobCard');
-      card.classList.add('show');
-      document.getElementById('activeJobTitle').innerText = job.title || 'Processing…';
-      document.getElementById('activeProgressPct').innerText = `${job.progress}%`;
-      document.getElementById('progressBarFill').style.width = `${job.progress}%`;
-      document.getElementById('activeStageText').innerText = job.current_stage || 'Processing…';
-      const term = document.getElementById('activeLogTerminal');
-      if (job.logs && job.logs.length) {
-        term.innerHTML = job.logs.map(l => `<div class="${l.includes('ERROR') ? 'err' : ''}">${escapeHtml(l)}</div>`).join('');
-        term.scrollTop = term.scrollHeight;
-      }
-      if (job.status === 'failed') {
-        stopPolling();
-        document.getElementById('activeProgressPct').innerText = 'Failed';
-        document.getElementById('progressBarFill').style.background = 'var(--danger)';
-        document.getElementById('activeStageText').innerHTML =
-          `<span style="color:#fca5a5">${escapeHtml(job.error || 'Pipeline error')}</span>`;
-      } else if (job.status === 'completed') {
-        stopPolling();
-        document.getElementById('progressBarFill').style.background = 'linear-gradient(90deg,#22c55e,#4f7cff)';
-        document.getElementById('activeProgressPct').innerText = '100%';
-      }
-    }
-
-    function startPolling() {
-      if (pollInterval) clearInterval(pollInterval);
-      pollInterval = setInterval(loadJobs, 1500);
-    }
-    function stopPolling() {
-      if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
-    }
-
-    function renderJobs(jobs) {
-      const grid = document.getElementById('shortsGrid');
-      const empty = document.getElementById('emptyGallery');
-      const count = document.getElementById('libraryCount');
-      let all = [];
-      jobs.forEach(job => (job.shorts || []).forEach(s => {
-        if (s.exists !== false) all.push({ ...s, job_id: job.id });
-      }));
-      if (!all.length) {
-        grid.innerHTML = ''; empty.style.display = 'block'; count.innerText = '0 clips';
-        return;
-      }
-      empty.style.display = 'none';
-      count.innerText = `${all.length} clip${all.length === 1 ? '' : 's'}`;
-      grid.innerHTML = all.map(s => {
-        const kit = s.upload_title ? `
-          <div class="kit">
-            <div class="k">Upload title</div>
-            <div style="font-weight:600;">${escapeHtml(s.upload_title)}</div>
-            ${s.upload_description ? `<div class="hint" style="margin-top:6px;">${escapeHtml(s.upload_description)}</div>` : ''}
-            ${s.hashtags_text ? `<div class="tags">${escapeHtml(s.hashtags_text)}</div>` : ''}
-          </div>` : '';
-        return `
-        <div class="short-card">
-          <div class="video-wrapper">
-            <video controls preload="metadata">
-              <source src="/api/media/${encodeURIComponent(s.filename)}" type="video/mp4">
-            </video>
-          </div>
-          <div class="short-body">
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              ${s.headline_banner ? `<span class="badge badge-banner">${escapeHtml(s.headline_banner)}</span>` : ''}
-              <span class="badge badge-score">score ${s.score ?? '—'}</span>
-            </div>
-            <div class="short-title">${escapeHtml(s.title || 'Untitled clip')}</div>
-            ${s.voiceover_hook ? `<div class="quote"><strong>Hook:</strong> "${escapeHtml(s.voiceover_hook)}"</div>`
-              : (s.hook_sentence ? `<div class="quote"><strong>Hook:</strong> "${escapeHtml(s.hook_sentence)}"</div>` : '')}
-            ${kit}
-            <div class="meta-row">
-              <span>${s.start_time != null ? `${Number(s.start_time).toFixed(1)}s – ${Number(s.end_time).toFixed(1)}s` : ''}</span>
-              <a href="/api/media/${encodeURIComponent(s.filename)}" download class="btn btn-sm">Download</a>
-            </div>
-          </div>
-        </div>`;
-      }).join('');
-    }
-
-    /* ---------- Collage tool ---------- */
-    let COLLAGE_MATERIALS = { folders: [] };
-    let collagePollInterval = null;
-
-    function _basename(p) { return (p || '').split(/[\\/]/).pop(); }
-
-    async function loadCollageMaterials() {
-      try {
-        const res = await fetch('/api/collage/materials');
-        COLLAGE_MATERIALS = await res.json();
-      } catch (e) { COLLAGE_MATERIALS = { folders: [] }; }
-
-      const folders = COLLAGE_MATERIALS.folders || [];
-      const label = document.getElementById('collageRootLabel');
-      if (label) label.innerText = (_basename(COLLAGE_MATERIALS.root) || 'materials');
-
-      const topSel = document.getElementById('collageTopFolder');
-      const botSel = document.getElementById('collageBottomFolder');
-      const names = folders.map(f => f.name);
-      const fill = (sel, preferred, fallbackIdx) => {
-        if (!sel) return;
-        sel.innerHTML = '';
-        names.forEach(n => {
-          const o = document.createElement('option');
-          o.value = n; o.innerText = `${n} (${(folders.find(f => f.name === n).count)})`;
-          sel.appendChild(o);
-        });
-        if (preferred && names.includes(preferred)) sel.value = preferred;
-        else if (names[fallbackIdx] !== undefined) sel.value = names[fallbackIdx];
-      };
-      fill(topSel, 'Memes', 0);
-      fill(botSel, 'Gameplays', names.length > 1 ? 1 : 0);
-
-      const buildVideoSelect = (id) => {
-        const sel = document.getElementById(id);
-        if (!sel) return;
-        sel.innerHTML = '';
-        folders.forEach(f => {
-          const og = document.createElement('optgroup'); og.label = `${f.name} (${f.count})`;
-          f.videos.forEach(v => {
-            const o = document.createElement('option');
-            o.value = v.path; o.innerText = `${v.name} · ${v.duration}s`;
-            og.appendChild(o);
-          });
-          sel.appendChild(og);
-        });
-      };
-      buildVideoSelect('collageTopVideo');
-      buildVideoSelect('collageBottomVideo');
-
-      const panel = document.getElementById('collageMaterials');
-      if (panel) {
-        panel.innerHTML = folders.length
-          ? folders.map(f => `<div class="mat-row"><span class="name">${escapeHtml(f.name)}</span><span class="count">${f.count}</span></div>`).join('')
-          : '<div class="hint">No materials found. Check the folder path.</div>';
-      }
-      onCollageSelectionChange();
-    }
-
-    function onCollageModeChange() {
-      const mode = document.getElementById('collageMode').value;
-      document.getElementById('collageBatchFields').style.display = mode === 'batch' ? 'block' : 'none';
-      document.getElementById('collageManualFields').style.display = mode === 'manual' ? 'block' : 'none';
-      onCollageSelectionChange();
-    }
-
-    function onCollageSelectionChange() {
-      const mode = document.getElementById('collageMode').value;
-      const mt = document.getElementById('collageMuteTop').checked;
-      const mb = document.getElementById('collageMuteBottom').checked;
-      const fps = document.getElementById('collageFps').value;
-      document.getElementById('collageFpsBadge').innerText = fps + ' fps';
-
-      let topText, botText;
-      if (mode === 'manual') {
-        topText = _basename(document.getElementById('collageTopVideo').value);
-        botText = _basename(document.getElementById('collageBottomVideo').value);
-      } else {
-        topText = document.getElementById('collageTopFolder').value;
-        botText = document.getElementById('collageBottomFolder').value;
-      }
-      const cpTop = document.getElementById('cpTop');
-      const cpBottom = document.getElementById('cpBottom');
-      cpTop.innerText = `TOP — ${topText || '—'}${mt ? ' (muted)' : ''}`;
-      cpBottom.innerText = `BOTTOM — ${botText || '—'}${mb ? ' (muted)' : ''}`;
-      cpTop.classList.toggle('muted', mt);
-      cpBottom.classList.toggle('muted', mb);
-      applySplitPreview((parseInt(document.getElementById('collageSplit').value, 10) || 50) / 100);
-    }
-
-    function onCollageSplitInput(v) {
-      const top = parseInt(v, 10);
-      document.getElementById('collageSplitValue').innerText = `${top} / ${100 - top}`;
-      applySplitPreview(top / 100);
-    }
-
-    function applySplitPreview(fraction) {
-      const top = document.getElementById('cpTop');
-      const bottom = document.getElementById('cpBottom');
-      if (!top || !bottom) return;
-      top.style.flex = `0 0 ${(fraction * 100).toFixed(1)}%`;
-      bottom.style.flex = '1 1 auto';
-    }
-
-    async function submitCollageJob() {
-      const mode = document.getElementById('collageMode').value;
-      const payload = {
-        mode,
-        top_path: mode === 'manual' ? document.getElementById('collageTopVideo').value : null,
-        bottom_path: mode === 'manual' ? document.getElementById('collageBottomVideo').value : null,
-        top_folder: document.getElementById('collageTopFolder').value,
-        bottom_folder: document.getElementById('collageBottomFolder').value,
-        count: parseInt(document.getElementById('collageCount').value, 10) || 5,
-        top_muted: document.getElementById('collageMuteTop').checked,
-        bottom_muted: document.getElementById('collageMuteBottom').checked,
-        main_slot: document.getElementById('collageMain').value,
-        captions: document.getElementById('collageCaptions').checked,
-        fps: parseInt(document.getElementById('collageFps').value, 10) || 60,
-        split: (parseInt(document.getElementById('collageSplit').value, 10) || 50) / 100,
-        randomize: document.getElementById('collageRandomize').value,
-        include_wishlist: document.getElementById('collageWishlist').checked,
-      };
-      const btn = document.getElementById('collageStartBtn');
-      btn.disabled = true; btn.innerText = 'Starting…';
-      try {
-        const res = await fetch('/api/collage/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || `Server error ${res.status}`); }
-        showToast('Collage job started', 'ok');
-        await loadCollageJobs();
-        startCollagePolling();
-      } catch (e) {
-        showToast('Failed to start: ' + e.message, 'bad');
-      } finally {
-        btn.disabled = false; btn.innerText = 'Generate collages';
-      }
-    }
-
-    function startCollagePolling() {
-      if (collagePollInterval) clearInterval(collagePollInterval);
-      collagePollInterval = setInterval(loadCollageJobs, 1500);
-    }
-    function stopCollagePolling() {
-      if (collagePollInterval) { clearInterval(collagePollInterval); collagePollInterval = null; }
-    }
-
-    async function loadCollageJobs() {
-      try {
-        const res = await fetch('/api/collage/jobs');
-        const jobs = await res.json();
-        renderCollageJobs(jobs);
-        const running = jobs.find(j => j.status === 'processing' || j.status === 'queued');
-        if (running) {
-          renderCollageJob(running);
-          if (!collagePollInterval) startCollagePolling();
-        } else {
-          stopCollagePolling();
-        }
-      } catch (e) { console.error('loadCollageJobs', e); }
-    }
-
-    function renderCollageJob(job) {
-      const card = document.getElementById('collageJobCard');
-      card.classList.add('show');
-      document.getElementById('collageJobTitle').innerText = `Collage — ${job.status}`;
-      document.getElementById('collageProgressPct').innerText = `${job.progress}%`;
-      document.getElementById('collageBarFill').style.width = `${job.progress}%`;
-      document.getElementById('collageStageText').innerText = job.current_stage || '';
-      const term = document.getElementById('collageLogs');
-      if (job.logs && job.logs.length) {
-        term.innerHTML = job.logs.map(l => `<div class="${l.includes('ERROR') ? 'err' : ''}">${escapeHtml(l)}</div>`).join('');
-        term.scrollTop = term.scrollHeight;
-      }
-      const bar = document.getElementById('collageBarFill');
-      bar.style.background = job.status === 'failed'
-        ? 'var(--danger)'
-        : (job.status === 'completed' ? 'linear-gradient(90deg,#22c55e,#4f7cff)' : 'linear-gradient(90deg,var(--accent),#8b5cf6)');
-    }
-
-    function renderCollageJobs(jobs) {
-      const grid = document.getElementById('collageGrid');
-      const empty = document.getElementById('collageEmpty');
-      const label = document.getElementById('collageCountLabel');
-      let all = [];
-      jobs.forEach(j => (j.results || []).forEach(r => all.push({ ...r, job_id: j.id })));
-      if (!all.length) {
-        grid.innerHTML = ''; empty.style.display = 'block'; label.innerText = '0 collages';
-        return;
-      }
-      empty.style.display = 'none';
-      label.innerText = `${all.length} collage${all.length === 1 ? '' : 's'}`;
-      grid.innerHTML = all.map(r => `
-        <div class="short-card">
-          <div class="video-wrapper">
-            <video controls preload="metadata">
-              <source src="/api/collage/media/${encodeURIComponent(r.filename)}" type="video/mp4">
-            </video>
-          </div>
-          <div class="short-body">
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <span class="badge badge-banner">collage</span>
-              <span class="badge badge-score">${r.duration ? r.duration.toFixed(1) + 's' : ''}</span>
-            </div>
-            <div class="quote"><strong>Top:</strong> ${escapeHtml(r.top_name || '')}<br><strong>Bottom:</strong> ${escapeHtml(r.bottom_name || '')}</div>
-            <div class="meta-row">
-              <span>${r.file_size ? (r.file_size / 1048576).toFixed(1) + ' MB' : ''}</span>
-              <a href="/api/collage/media/${encodeURIComponent(r.filename)}" download class="btn btn-sm">Download</a>
-            </div>
-          </div>
-        </div>`).join('');
-    }
-
-    async function openCollageFolder() {
-      try { await fetch('/api/collage/open-folder', { method: 'POST' }); showToast('Opened collage output folder', 'ok'); }
-      catch (e) { showToast('Could not open folder', 'bad'); }
-    }
-
-    /* ---------- Meme Downloader ---------- */
-    let dlPollInterval = null;
-
-    async function loadDownloaderTargets() {
-      try {
-        const res = await fetch('/api/downloader/targets');
-        const d = await res.json();
-        const sel = document.getElementById('dlTarget');
-        if (sel) {
-          const cur = sel.value;
-          sel.innerHTML = '';
-          (d.targets || []).forEach(t => {
-            const o = document.createElement('option');
-            o.value = t.name; o.innerText = `${t.name} (${t.count})`;
-            sel.appendChild(o);
-          });
-          if (cur && (d.targets || []).some(t => t.name === cur)) sel.value = cur;
-          else if (d.default) sel.value = d.default;
-        }
-        const panel = document.getElementById('dlTargets');
-        if (panel) {
-          panel.innerHTML = (d.targets || []).length
-            ? d.targets.map(t => `<div class="mat-row"><span class="name">${escapeHtml(t.name)}</span><span class="count">${t.count}</span></div>`).join('')
-            : '<div class="hint">No folders found.</div>';
-        }
-        setCookiesBadge(!!d.has_cookies);
-      } catch (e) { console.error('loadDownloaderTargets', e); }
-    }
-
-    function setCookiesBadge(has) {
-      const b = document.getElementById('dlCookiesBadge');
-      if (b) b.innerText = 'cookies: ' + (has ? 'ready' : 'none');
-      const s = document.getElementById('dlCookiesState');
-      if (s) { s.innerText = has ? 'loaded \u2713' : 'not uploaded'; s.style.color = has ? '#7ee2a3' : 'var(--text-dim)'; }
-    }
-
-    function onDownloaderModeChange() {
-      const m = document.getElementById('dlMode').value;
-      document.getElementById('dlBulkFields').style.display = m === 'bulk' ? 'block' : 'none';
-    }
-
-    async function uploadCookies(input) {
-      if (!input.files || !input.files.length) return;
-      const fd = new FormData(); fd.append('file', input.files[0]);
-      try {
-        const res = await fetch('/api/downloader/cookies', { method: 'POST', body: fd });
-        if (!res.ok) throw new Error('upload failed');
-        showToast('Cookies saved — Instagram/TikTok should work now', 'ok');
-        loadDownloaderTargets();
-      } catch (e) { showToast('Cookie upload failed', 'bad'); }
-      finally { input.value = ''; }
-    }
-
-    async function submitDownloadJob() {
-      const mode = document.getElementById('dlMode').value;
-      const custom = document.getElementById('dlCustomTarget').value.trim();
-      const payload = {
-        pasted: document.getElementById('dlUrls').value,
-        target: custom || document.getElementById('dlTarget').value,
-        quality: document.getElementById('dlQuality').value,
-        mode,
-        playlist_limit: parseInt(document.getElementById('dlLimit').value, 10) || 0,
-        reels_only: document.getElementById('dlReelsOnly').checked,
-        whatsapp_safe: document.getElementById('dlWhatsappSafe').checked,
-        force: document.getElementById('dlForce').checked,
-      };
-      const btn = document.getElementById('dlStartBtn');
-      btn.disabled = true; btn.innerText = 'Starting…';
-      try {
-        const res = await fetch('/api/downloader/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || ('Server error ' + res.status)); }
-        showToast('Download started', 'ok');
-        document.getElementById('dlUrls').value = '';
-        await loadDownloadJobs();
-        startDownloadPolling();
-      } catch (e) { showToast('Failed: ' + e.message, 'bad'); }
-      finally { btn.disabled = false; btn.innerText = 'Download'; }
-    }
-
-    function startDownloadPolling() { if (dlPollInterval) clearInterval(dlPollInterval); dlPollInterval = setInterval(loadDownloadJobs, 1500); }
-    function stopDownloadPolling() { if (dlPollInterval) { clearInterval(dlPollInterval); dlPollInterval = null; } }
-
-    async function loadDownloadJobs() {
-      try {
-        const res = await fetch('/api/downloader/jobs');
-        const jobs = await res.json();
-        renderDownloadJobs(jobs);
-        const running = jobs.find(j => j.status === 'processing' || j.status === 'queued');
-        if (running) { renderDownloadJob(running); if (!dlPollInterval) startDownloadPolling(); }
-        else stopDownloadPolling();
-      } catch (e) { console.error('loadDownloadJobs', e); }
-    }
-
-    function renderDownloadJob(job) {
-      const card = document.getElementById('dlJobCard');
-      card.classList.add('show');
-      document.getElementById('dlJobTitle').innerText = 'Download — ' + job.status;
-      document.getElementById('dlProgressPct').innerText = job.progress + '%';
-      document.getElementById('dlBarFill').style.width = job.progress + '%';
-      document.getElementById('dlStageText').innerText = job.current_stage || '';
-      const term = document.getElementById('dlLogs');
-      if (job.logs && job.logs.length) {
-        term.innerHTML = job.logs.map(l => `<div class="${l.includes('ERROR') ? 'err' : ''}">${escapeHtml(l)}</div>`).join('');
-        term.scrollTop = term.scrollHeight;
-      }
-      const bar = document.getElementById('dlBarFill');
-      bar.style.background = job.status === 'failed'
-        ? 'var(--danger)'
-        : (job.status === 'completed' ? 'linear-gradient(90deg,#22c55e,#4f7cff)' : 'linear-gradient(90deg,var(--accent),#8b5cf6)');
-    }
-
-    function renderDownloadJobs(jobs) {
-      const box = document.getElementById('dlResults');
-      const empty = document.getElementById('dlEmpty');
-      const label = document.getElementById('dlCountLabel');
-      let all = [];
-      jobs.forEach(j => (j.results || []).forEach(r => all.push(r)));
-      if (!all.length) { box.innerHTML = ''; empty.style.display = 'block'; label.innerText = '0 files'; return; }
-      empty.style.display = 'none';
-      label.innerText = all.length + ' file' + (all.length === 1 ? '' : 's');
-      box.innerHTML = all.map(r => `
-        <div class="card" style="padding:12px 14px;">
-          <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;">
-            <div style="min-width:0;">
-              <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.title || r.file)}</div>
-              <div class="hint" style="margin-top:2px;">${escapeHtml(r.file)}${r.size ? ' · ' + (r.size / 1048576).toFixed(1) + ' MB' : ''}</div>
-            </div>
-            <span class="badge badge-score">saved</span>
-          </div>
-        </div>`).join('');
-    }
-
-    async function openDownloadFolder() {
-      const custom = document.getElementById('dlCustomTarget').value.trim();
-      const target = custom || document.getElementById('dlTarget').value;
-      try {
-        const res = await fetch('/api/downloader/open-folder?target=' + encodeURIComponent(target), { method: 'POST' });
-        showToast(res.ok ? ('Opened ' + target) : 'Could not open folder', res.ok ? 'ok' : 'bad');
-      } catch (e) { showToast('Could not open folder', 'bad'); }
-    }
-
-    /* ---------- Fixed screen overlays (multiple) ---------- */
-    let OV_OVERLAYS = [];          // available images on disk
-    let OVERLAYS = [];             // configured overlay list
-    let OV_ACTIVE = 0;             // index currently being edited
-    const OV_DEFAULT = { enabled: true, image: '', cx: 0.5, cy: 0.5, width: 0.30, rotation: 0, opacity: 1.0 };
-
-    async function loadOverlays() {
-      try {
-        const res = await fetch('/api/overlays');
-        const d = await res.json();
-        OV_OVERLAYS = d.overlays || [];
-      } catch (e) { OV_OVERLAYS = []; }
-
-      // (each overlay row has its own image picker now)
-      if (!OVERLAYS.length) {
-        OVERLAYS = [Object.assign({}, OV_DEFAULT, {
-          image: OV_OVERLAYS.length ? OV_OVERLAYS[0].name : '',
-          enabled: false,
-        })];
-        OV_ACTIVE = 0;
-      }
-      renderOverlayList();
-      syncOverlayControls();
-      renderOverlayPreview();
-    }
-
-    function _ovActive() {
-      if (!OVERLAYS.length) OVERLAYS.push(Object.assign({}, OV_DEFAULT));
-      OV_ACTIVE = Math.max(0, Math.min(OV_ACTIVE, OVERLAYS.length - 1));
-      return OVERLAYS[OV_ACTIVE];
-    }
-
-    function _ovOptions(selected) {
-      if (!OV_OVERLAYS.length) return '<option value="">(no images found)</option>';
-      return OV_OVERLAYS.map(v =>
-        `<option value="${escapeHtml(v.name)}" ${v.name === selected ? 'selected' : ''}>${escapeHtml(v.name)} · ${v.width}x${v.height}</option>`
-      ).join('');
-    }
-
-    function renderOverlayList() {
-      const box = document.getElementById('ovList');
-      if (!box) return;
-      if (!OVERLAYS.length) { box.innerHTML = '<div class="hint">No overlays yet — click “+ Add overlay”.</div>'; return; }
-      box.innerHTML = OVERLAYS.map((o, i) => `
-        <div style="border:1px solid ${i === OV_ACTIVE ? 'var(--accent)' : 'var(--border)'};border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:8px;">
-          <div style="display:flex;gap:8px;align-items:center;">
-            <input type="checkbox" ${o.enabled ? 'checked' : ''} onchange="setOverlayEnabled(${i}, this.checked)" title="Show this overlay">
-            <select class="select" style="flex:1;font-size:12px;padding:6px 8px;" onchange="setOverlayImage(${i}, this.value)">
-              ${_ovOptions(o.image)}
-            </select>
-            <button class="btn btn-sm" onclick="selectOverlay(${i})">${i === OV_ACTIVE ? 'editing' : 'edit'}</button>
-            <button class="btn btn-sm" onclick="removeOverlay(${i})" title="Remove">&#10005;</button>
-          </div>
-        </div>`).join('');
-    }
-
-    function setOverlayImage(i, name) {
-      if (!OVERLAYS[i]) return;
-      OVERLAYS[i].image = name;
-      OVERLAYS[i].enabled = true;
-      renderOverlayList(); renderOverlayPreview();
-    }
-
-    function addOverlay() {
-      // Default a new overlay to an image that isn't used yet, so "Add" doesn't
-      // just clone the previous one.
-      const used = new Set(OVERLAYS.map(o => o.image));
-      const pick = (OV_OVERLAYS.find(v => !used.has(v.name)) || OV_OVERLAYS[0] || { name: '' }).name;
-      OVERLAYS.push(Object.assign({}, OV_DEFAULT, { image: pick }));
-      OV_ACTIVE = OVERLAYS.length - 1;
-      renderOverlayList(); syncOverlayControls(); renderOverlayPreview();
-    }
-
-    function removeOverlay(i) {
-      if (!OVERLAYS.length) return;
-      OVERLAYS.splice(i, 1);
-      OV_ACTIVE = Math.max(0, Math.min(OV_ACTIVE, OVERLAYS.length - 1));
-      renderOverlayList(); syncOverlayControls(); renderOverlayPreview();
-    }
-
-    function selectOverlay(i) {
-      OV_ACTIVE = i;
-      renderOverlayList(); syncOverlayControls(); renderOverlayPreview();
-    }
-
-    function setOverlayEnabled(i, on) {
-      OVERLAYS[i].enabled = !!on;
-      renderOverlayList(); renderOverlayPreview();
-    }
-
-    function syncOverlayControls() {
-      const g = id => document.getElementById(id);
-      const o = _ovActive();
-      g('ovX').value = o.cx; g('ovY').value = o.cy;
-      g('ovSize').value = o.width; g('ovRot').value = o.rotation; g('ovOp').value = o.opacity;
-      const label = `${OV_ACTIVE + 1} of ${OVERLAYS.length}`;
-      g('ovActiveName').innerText = label;
-      const l2 = g('ovActiveName2');
-      if (l2) l2.innerText = label;
-    }
-
-    function onOverlayChange() {
-      const g = id => document.getElementById(id);
-      const o = _ovActive();
-      o.cx = parseFloat(g('ovX').value); o.cy = parseFloat(g('ovY').value);
-      o.width = parseFloat(g('ovSize').value); o.rotation = parseFloat(g('ovRot').value);
-      o.opacity = parseFloat(g('ovOp').value);
-
-      g('ovXVal').innerText = Math.round(o.cx * 100) + '%';
-      g('ovYVal').innerText = Math.round(o.cy * 100) + '%';
-      g('ovSizeVal').innerText = Math.round(o.width * 100) + '%';
-      g('ovRotVal').innerText = Math.round(o.rotation) + '\u00b0';
-      g('ovOpVal').innerText = Math.round(o.opacity * 100) + '%';
-      const on = OVERLAYS.filter(x => x.enabled && x.image).length;
-      g('ovStatusBadge').innerText = on ? (on + ' on') : 'off';
-
-      renderOverlayList();
-      renderOverlayPreview();
-    }
-
-    function renderOverlayPreview() {
-      const stage = document.getElementById('ovImgs');
-      if (!stage) return;
-      stage.innerHTML = '';
-      OVERLAYS.filter(o => o.enabled && o.image).forEach(o => {
-        const img = document.createElement('img');
-        img.src = '/api/overlay-media/' + encodeURIComponent(o.image);
-        img.style.left = (o.cx * 100) + '%';
-        img.style.top = (o.cy * 100) + '%';
-        img.style.width = (o.width * 100) + '%';
-        img.style.opacity = o.opacity;
-        img.style.transform = `translate(-50%,-50%) rotate(${o.rotation}deg)`;
-        stage.appendChild(img);
-      });
-    }
-
-    function ovPlace(e) {
-      const stage = document.getElementById('ovStage');
-      const r = stage.getBoundingClientRect();
-      const x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-      const y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
-      document.getElementById('ovX').value = x.toFixed(3);
-      document.getElementById('ovY').value = y.toFixed(3);
-      onOverlayChange();
-    }
-
-    function ovAnchor(x, y) {
-      document.getElementById('ovX').value = x;
-      document.getElementById('ovY').value = y;
-      onOverlayChange();
-    }
-
-    async function uploadOverlay(input) {
-      if (!input.files || !input.files.length) return;
-      const fd = new FormData(); fd.append('file', input.files[0]);
-      try {
-        showToast('Uploading overlay…');
-        const res = await fetch('/api/upload-overlay', { method: 'POST', body: fd });
-        if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || 'Upload failed'); }
-        const d = await res.json();
-        await loadOverlays();
-        if (!OVERLAYS.length) addOverlay();
-        OVERLAYS[OV_ACTIVE].image = d.overlay.name;
-        OVERLAYS[OV_ACTIVE].enabled = true;
-        syncOverlayControls(); renderOverlayList(); renderOverlayPreview();
-        showToast('Image added — pick it in the list above, then Save', 'ok');
-      } catch (e) { showToast('Upload failed: ' + e.message, 'bad'); }
-      finally { input.value = ''; }
-    }
-
-    async function saveOverlaySettings() {
-      const btn = document.getElementById('ovSaveBtn');
-      btn.disabled = true; btn.innerText = 'Saving…';
-      try {
-        const res = await fetch('/api/settings', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ overlays: OVERLAYS }),
-        });
-        if (res.ok) { showToast('Overlays saved — applies to all new outputs', 'ok'); loadSettings(); }
-        else { showToast('Could not save overlays', 'bad'); }
-      } catch (e) { showToast('Failed to save overlays', 'bad'); }
-      finally { btn.disabled = false; btn.innerText = 'Save overlay'; }
-    }
-
-    /* ---------- Misc ---------- */
-    async function openOutputFolder() {
-      try { await fetch('/api/open-folder', { method: 'POST' }); showToast('Opened output folder', 'ok'); }
-      catch (e) { showToast('Could not open folder', 'bad'); }
-    }
-    let toastTimer = null;
-    function showToast(msg, kind) {
-      const t = document.getElementById('toast');
-      t.innerText = msg;
-      t.className = 'toast show' + (kind === 'ok' ? ' ok' : kind === 'bad' ? ' bad' : '');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => { t.className = 'toast'; }, 3200);
-    }
-    function escapeHtml(str) {
-      if (str === null || str === undefined) return '';
-      return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
-    }
-  </script>
+    <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+  </main>
+
+  <script src="/static/studio.js" defer></script>
+  <script src="/static/app.js" defer></script>
+  <script src="/static/motion-tab.js" defer></script>
 </body>
 </html>

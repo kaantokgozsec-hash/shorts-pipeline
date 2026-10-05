@@ -58,10 +58,26 @@ def list_overlays() -> List[Dict[str, object]]:
 
 def save_overlay(filename: str, data: bytes) -> Dict[str, object]:
     """Save an uploaded overlay image into assets/overlays."""
+    import io
+    import uuid
+    from PIL import Image
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image.verify()
+    except (OSError, ValueError) as e:
+        raise ValueError("Choose a valid PNG, WebP, GIF or APNG image") from e
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     safe = "".join(c for c in filename if c.isalnum() or c in ("-", "_", ".", " ")).strip() or "overlay.png"
     dest = UPLOAD_DIR / safe
-    dest.write_bytes(data)
+    while True:
+        if resolve_image(dest.name):
+            dest = UPLOAD_DIR / f"{Path(safe).stem}_{uuid.uuid4().hex[:8]}{Path(safe).suffix}"
+        try:
+            with dest.open("xb") as handle:
+                handle.write(data)
+            break
+        except FileExistsError:
+            dest = UPLOAD_DIR / f"{Path(safe).stem}_{uuid.uuid4().hex[:8]}{Path(safe).suffix}"
     size = probe_image_size(str(dest))
     return {"name": dest.name, "path": str(dest), "width": size[0], "height": size[1]}
 

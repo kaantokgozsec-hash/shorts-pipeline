@@ -13,17 +13,19 @@ Updates persistent disk state continuously so browser refresh (F5) preserves all
 import json
 import os
 import sys
-import threading
 import traceback
+import time
+from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import data_manager, presets
-from .concurrency import HEAVY_LOCK
+from . import analysis_cache, data_manager, presets
+from .concurrency import MEDIA_QUEUE, JobCancelled, check_cancelled
 from .highlights import build_upload_kit, get_highlights
-from .local.clipper import crop_highlights_local
 from .local.downloader import download_youtube_local
 from .local.llm import call_local_llm
 from .local.transcriber import transcribe_local
+
+OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output"
 
 
 def _write_upload_sidecars(out_path: str, short: Dict) -> Dict[str, str]:
@@ -81,9 +83,9 @@ def _execute_pipeline_job(job_id: str):
     num_clips = job.get("num_clips", 3)
     aspect_ratio = job.get("aspect_ratio", "9:16")
     bgm_type = job.get("bgm_type", "snowfall_ambient")
-    bgm_volume = float(job.get("bgm_volume", 0.07) or 0.07)
+    bgm_volume = float(job.get("bgm_volume") if job.get("bgm_volume") is not None else 0.07)
     bgm_start = float(job.get("bgm_start", 0.0) or 0.0)
-    bgm_fade = float(job.get("bgm_fade", 0.6) or 0.6)
+    bgm_fade = float(job.get("bgm_fade") if job.get("bgm_fade") is not None else 0.6)
     voice_name = job.get("voice_name", "en-US-AndrewMultilingualNeural")
     layout_mode = job.get("layout_mode", "auto")
     # Caption preset supplies the base style; explicit job fields override it.
@@ -99,11 +101,18 @@ def _execute_pipeline_job(job_id: str):
     )
 
     try:
+        check_cancelled(data_manager, job_id)
         # Load latest settings (picks up any newly saved API keys)
         settings = data_manager.load_settings()
 
         # --- STEP 1: Ingestion ---
+        last_download_update = 0.0
         def on_download_progress(pct: int, detail: str):
+            nonlocal last_download_update
+            now = time.monotonic()
+            if now - last_download_update < 1.0 and pct < 100:
+                return
+            last_download_update = now
             p = 5 + int(pct * 0.15)
             data_manager.update_job(
                 job_id,
@@ -126,6 +135,7 @@ def _execute_pipeline_job(job_id: str):
             log_line=f"Source video ready: {source_name}",
         )
 
+        check_cancelled(data_manager, job_id)
         # --- STEP 2: Transcription ---
         def on_transcribe_progress(current_s: float, total_s: float):
             pct = int((current_s / total_s) * 100) if total_s > 0 else 0
@@ -135,13 +145,13 @@ def _execute_pipeline_job(job_id: str):
             data_manager.update_job(
                 job_id,
                 progress=p,
-                stage=f"[2/5] Transcribing audio (CUDA): {cur_min}m/{tot_min}m ({pct}%)...",
+                stage=f"[2/5] Transcribing audio: {cur_min}m/{tot_min}m ({pct}%)...",
             )
 
         data_manager.update_job(
             job_id,
             progress=22,
-            stage="[2/5] Initializing Whisper model on CUDA...",
+            stage="[2/5] Loading the configured Whisper model...",
             log_line="Running faster-whisper with millisecond word timestamps...",
         )
         transcript = transcribe_local(source_path, progress_callback=on_transcribe_progress)
@@ -153,9 +163,10 @@ def _execute_pipeline_job(job_id: str):
             log_line=f"Transcribed {segments_count} segments ({total_duration:.1f}s audio duration).",
         )
 
-        # --- STEP 3: Highlight Scoring (DeepSeek 4.1 Flash) ---
+        check_cancelled(data_manager, job_id)
+        # --- STEP 3: Highlight Scoring ---
         provider = settings.get("llm_provider", "deepseek")
-        model_name = settings.get("deepseek_model", "deepseek-4.1-flash")
+        model_name = settings.get(provider + "_model", provider)
         data_manager.update_job(
             job_id,
             progress=60,
@@ -163,22 +174,37 @@ def _execute_pipeline_job(job_id: str):
             log_line=f"Analyzing transcript for viral hooks using {provider}...",
         )
 
-        highlights_res = get_highlights(transcript, num_clips=num_clips, llm_fn=call_local_llm)
+        analysis_path, highlights_res = analysis_cache.lookup(
+            transcript, num_clips, settings, force=bool(job.get("force_analysis"))
+        )
+        if highlights_res is not None:
+            data_manager.update_job(job_id, log_line="Reusing matching AI picks from cache (no ranking API call).")
+        else:
+            highlights_res = get_highlights(transcript, num_clips=num_clips, llm_fn=call_local_llm)
         all_highlights: List[Dict] = highlights_res.get("highlights", [])
         if not all_highlights:
             raise RuntimeError("LLM highlight scoring returned 0 candidate clips.")
 
         top = sorted(all_highlights, key=lambda h: int(h.get("score", 0)), reverse=True)[:num_clips]
 
+        check_cancelled(data_manager, job_id)
         # Best-effort posting kit (title / description / hashtags) for each clip.
         try:
             data_manager.update_job(
                 job_id,
                 stage=f"[3/5] Writing upload titles & hashtags with {provider.upper()}...",
             )
-            build_upload_kit(top, call_local_llm)
+            if not all(h.get("upload_title") for h in top):
+                build_upload_kit(top, call_local_llm)
+            else:
+                data_manager.update_job(job_id, log_line="Reusing cached posting kits (no writing API call).")
         except Exception as e:  # noqa: BLE001
             print(f"[pipeline] upload kit failed: {e}", flush=True)
+
+        try:
+            analysis_cache.save(analysis_path, all_highlights)
+        except OSError as exc:
+            data_manager.update_job(job_id, log_line=f"Analysis cache unavailable; continuing render: {exc}")
 
         data_manager.update_job(
             job_id,
@@ -191,15 +217,16 @@ def _execute_pipeline_job(job_id: str):
             job_id,
             progress=75,
             stage="[4/5] MediaPipe BlazeFace tracking & dynamic 9:16 cropping...",
-            log_line="Starting frame-by-frame face centroid tracking with EMA stabilization...",
+            log_line="Starting scene-aware framing and caption rendering...",
         )
 
         # Process each clip with progress updates
-        out_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "output"))
+        out_dir = str(OUTPUT_DIR)
         os.makedirs(out_dir, exist_ok=True)
         rendered_shorts = []
 
         for idx, h in enumerate(top, 1):
+            check_cancelled(data_manager, job_id)
             clip_title = h.get("title", f"Short {idx}")
             data_manager.update_job(
                 job_id,
@@ -236,6 +263,8 @@ def _execute_pipeline_job(job_id: str):
                 bgm_volume=bgm_volume,
                 bgm_start=bgm_start,
                 bgm_fade=bgm_fade,
+                punch_in=job.get("punch_in", True),
+                smoothing_factor=job.get("smoothing_factor"),
             )
 
             # Fixed screen overlay(s) - composited last so they stay on the glass.
@@ -277,6 +306,7 @@ def _execute_pipeline_job(job_id: str):
                 log_line=f"Short #{idx} rendered successfully ({os.path.getsize(out_path):,} bytes).",
             )
 
+        check_cancelled(data_manager, job_id)
         # --- COMPLETE ---
         data_manager.update_job(
             job_id,
@@ -287,6 +317,9 @@ def _execute_pipeline_job(job_id: str):
             log_line=f"Pipeline complete! {len(rendered_shorts)} finalized Shorts ready in output directory.",
         )
 
+    except JobCancelled:
+        data_manager.update_job(job_id, status="cancelled", stage="Cancelled. Finished clips were kept.",
+                                log_line="Stopped at a safe boundary; finished files preserved.")
     except Exception as e:
         err_msg = str(e)
         trace = traceback.format_exc()
@@ -300,20 +333,7 @@ def _execute_pipeline_job(job_id: str):
         )
 
 
-def _gated_execute(job_id: str) -> None:
-    """Run one heavy job at a time (see concurrency.HEAVY_LOCK)."""
-    data_manager.update_job(
-        job_id,
-        status="queued",
-        stage="Queued - waiting for the current media job to finish...",
-        log_line="Waiting for the exclusive media slot...",
-    )
-    with HEAVY_LOCK:
-        data_manager.update_job(job_id, log_line="Media slot acquired. Starting pipeline.")
-        _execute_pipeline_job(job_id)
-
 
 def launch_job_in_background(job_id: str):
-    """Spawns execution in a detached daemon thread."""
-    t = threading.Thread(target=_gated_execute, args=(job_id,), daemon=True)
-    t.start()
+    """Submit to the shared FIFO media queue."""
+    MEDIA_QUEUE.submit(data_manager, job_id, _execute_pipeline_job)

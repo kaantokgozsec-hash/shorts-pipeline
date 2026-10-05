@@ -10,6 +10,7 @@ data/cookies.txt
 data/meme_download_archive.txt
 data/server.log
 data/crash.log
+data/studio-*-preview.png
 
 # Python & Virtual Environments
 __pycache__/

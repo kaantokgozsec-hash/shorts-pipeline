@@ -16,11 +16,16 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import shutil
 import subprocess
 import threading
 import time
 import traceback
+import uuid
+
+from .storage import read_json, write_json
+from .concurrency import DOWNLOAD_QUEUE, JobCancelled, check_cancelled
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -94,16 +99,13 @@ def init_storage() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with _lock:
         if not JOBS_FILE.exists():
-            JOBS_FILE.write_text("[]", encoding="utf-8")
+            write_json(JOBS_FILE, [])
 
 
 def load_jobs() -> List[Dict[str, Any]]:
     init_storage()
     with _lock:
-        try:
-            return json.loads(JOBS_FILE.read_text(encoding="utf-8"))
-        except Exception:
-            return []
+        return read_json(JOBS_FILE, list)
 
 
 def get_job(job_id: str) -> Optional[Dict[str, Any]]:
@@ -115,7 +117,7 @@ def get_job(job_id: str) -> Optional[Dict[str, Any]]:
 
 def create_job(config: Dict[str, Any]) -> Dict[str, Any]:
     init_storage()
-    job_id = f"dl_{int(time.time())}_{os.urandom(2).hex()}"
+    job_id = f"dl_{int(time.time())}_{uuid.uuid4().hex[:12]}"
     job = {
         "id": job_id,
         "kind": "download",
@@ -132,7 +134,7 @@ def create_job(config: Dict[str, Any]) -> Dict[str, Any]:
     with _lock:
         jobs = load_jobs()
         jobs.insert(0, job)
-        JOBS_FILE.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+        write_json(JOBS_FILE, jobs)
     return job
 
 
@@ -143,13 +145,20 @@ def update_job(job_id: str, **fields) -> Optional[Dict[str, Any]]:
         target = next((j for j in jobs if j.get("id") == job_id), None)
         if not target:
             return None
+        if target.get("status") == "cancelled":
+            return target
+        if target.get("status") == "cancelling" and fields.get("status") == "completed":
+            fields["status"] = "cancelled"
+            fields["current_stage"] = "Cancelled. Finished files were kept."
         log_line = fields.pop("log_line", None)
         for k, v in fields.items():
+            if k == "status" and target.get("status") == "cancelling" and v in ("queued", "processing"):
+                continue
             target[k] = v
         if log_line:
             target.setdefault("logs", []).append(f"[{time.strftime('%H:%M:%S')}] {log_line}")
         target["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-        JOBS_FILE.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+        write_json(JOBS_FILE, jobs)
         return target
 
 
@@ -159,7 +168,7 @@ def delete_job(job_id: str) -> bool:
         jobs = load_jobs()
         new = [j for j in jobs if j.get("id") != job_id]
         if len(new) != len(jobs):
-            JOBS_FILE.write_text(json.dumps(new, indent=2), encoding="utf-8")
+            write_json(JOBS_FILE, new)
             return True
     return False
 
@@ -171,7 +180,7 @@ def recover_orphan_jobs() -> int:
     with _lock:
         jobs = load_jobs()
         for j in jobs:
-            if j.get("status") in ("processing", "queued"):
+            if j.get("status") in ("processing", "queued", "cancelling"):
                 j["status"] = "failed"
                 j["error"] = "Interrupted: the server stopped while this job was running."
                 j["current_stage"] = "Interrupted - the server stopped. Re-run this job."
@@ -181,7 +190,7 @@ def recover_orphan_jobs() -> int:
                 j["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
                 changed += 1
         if changed:
-            JOBS_FILE.write_text(json.dumps(jobs, indent=2), encoding="utf-8")
+            write_json(JOBS_FILE, jobs)
     return changed
 
 
@@ -437,11 +446,13 @@ def _run_job(job_id: str) -> None:
                    current_stage=f"Preparing {len(urls)} link(s)...",
                    log_line=f"Target: {dest}")
 
+        check_cancelled(sys.modules[__name__], job_id)
         all_results: List[Dict] = []
         skipped_any = False
         errors: List[str] = []
         total = len(urls)
         for i, url in enumerate(urls, 1):
+            check_cancelled(sys.modules[__name__], job_id)
             update_job(job_id, current_stage=f"[{i}/{total}] {url[:70]}",
                        log_line=f"Fetching: {url[:100]}")
             try:
@@ -463,6 +474,7 @@ def _run_job(job_id: str) -> None:
                 errors.append(str(e))
                 update_job(job_id, log_line=f"  ! failed: {str(e)[:160]}")
 
+        check_cancelled(sys.modules[__name__], job_id)
         # Nothing saved is NOT always a failure: yt-dlp skips anything already
         # recorded in the download archive, so re-pasting a link you already
         # have is a legitimate no-op.
@@ -483,6 +495,9 @@ def _run_job(job_id: str) -> None:
                    results=all_results,
                    log_line="Batch complete.")
 
+    except JobCancelled:
+        update_job(job_id, status="cancelled", current_stage="Cancelled. Downloaded files were kept.",
+                   log_line="Stopped at a safe boundary; downloaded files preserved.")
     except Exception as e:  # noqa: BLE001
         trace = traceback.format_exc()
         print(f"[downloader] {job_id} failed: {e}\n{trace}", flush=True)
@@ -491,7 +506,7 @@ def _run_job(job_id: str) -> None:
 
 
 def launch(job_id: str) -> None:
-    threading.Thread(target=_run_job, args=(job_id,), daemon=True).start()
+    DOWNLOAD_QUEUE.submit(sys.modules[__name__], job_id, _run_job)
 
 
 __all__ = ["list_targets", "resolve_target", "normalize_urls", "save_cookies",

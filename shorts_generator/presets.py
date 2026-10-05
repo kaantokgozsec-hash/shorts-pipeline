@@ -1,14 +1,4 @@
-"""Caption style presets.
-
-Every preset currently resolves to the **same** proven "Classic" styling
-(72 px, white text, yellow active word, 4-word lower-third lines). The presets
-exist so the render pipeline, the REST API and the Studio UI already understand
-a *named* caption style — you can give any of them different values later
-without touching any other code.
-
-To differentiate a preset, edit its values below. Everything downstream
-(rendering, API, preview) reads from here.
-"""
+"""Named caption styles shared by the render pipeline, API and Studio preview."""
 
 from __future__ import annotations
 
@@ -30,8 +20,9 @@ def _base_style() -> Dict:
     }
 
 
-def _preset(key: str, label: str, description: str) -> Dict:
+def _preset(key: str, label: str, description: str, **overrides) -> Dict:
     style = _base_style()
+    style.update(overrides)
     style.update({"key": key, "label": label, "description": description})
     return style
 
@@ -43,15 +34,18 @@ PRESETS: Dict[str, Dict] = {
     ),
     "hormozi": _preset(
         "hormozi", "Hormozi",
-        "Placeholder — currently identical to Classic (will be upgraded)",
+        "92px · Anton · lime active word · bold, short 3-word phrases",
+        font_name="Anton", font_size=92, highlight_color="#B6FF4D", max_words=3,
     ),
     "minimal": _preset(
         "minimal", "Minimal",
-        "Placeholder — currently identical to Classic (will be upgraded)",
+        "50px · Montserrat · soft white · calm 6-word lines",
+        font_name="Montserrat Black", font_size=50, highlight_color="#C7D2FE", max_words=6,
     ),
     "documentary": _preset(
         "documentary", "Documentary",
-        "Placeholder — currently identical to Classic (will be upgraded)",
+        "60px · Bebas Neue · ice blue active word · 7-word narrative lines",
+        font_name="Bebas Neue", font_size=60, highlight_color="#80DEEA", max_words=7,
     ),
 }
 

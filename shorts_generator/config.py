@@ -4,6 +4,7 @@ import shutil
 from dotenv import load_dotenv
 
 load_dotenv()
+_CUDA_DLL_HANDLES = {}
 
 # Ensure FFmpeg binary directory is registered in PATH
 if not shutil.which("ffmpeg"):
@@ -33,7 +34,8 @@ def setup_cuda_dll_paths():
                     if bin_dir not in os.environ.get("PATH", ""):
                         os.environ["PATH"] = bin_dir + os.pathsep + os.environ.get("PATH", "")
                     try:
-                        os.add_dll_directory(bin_dir)
+                        if bin_dir not in _CUDA_DLL_HANDLES:
+                            _CUDA_DLL_HANDLES[bin_dir] = os.add_dll_directory(bin_dir)
                     except (AttributeError, OSError):
                         pass
 
@@ -118,4 +120,3 @@ def require_deepseek_key() -> str:
             "DEEPSEEK_API_KEY is not set. Add it to your .env or export it, or set LLM_PROVIDER=gemini or openai."
         )
     return key
-

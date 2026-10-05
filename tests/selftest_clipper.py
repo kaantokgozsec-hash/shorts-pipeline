@@ -1,12 +1,13 @@
 import os
 import sys
 import subprocess
+import tempfile
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 FF = os.environ.get("FFMPEG_BIN", "ffmpeg")
 FFPROBE = os.environ.get("FFPROBE_BIN", "ffprobe")
-TMP = os.path.join(os.environ.get("TEMP", "."), "clipper_selftest")
+TMP = tempfile.mkdtemp(prefix="clipper_selftest_")
 os.makedirs(TMP, exist_ok=True)
 
 from shorts_generator.local import reframe as rf
