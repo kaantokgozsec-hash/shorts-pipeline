@@ -371,3 +371,21 @@ mobile navigation and uninterrupted video playback during refresh. The clip and
 download records were inspected to confirm selected controls reached the backend.
 No live provider, authenticated download or real Whisper inference was requested.
 All 265 pre-existing video/PNG files remained unchanged.
+
+## HyperFrames engine switch — 5 October 2026
+
+- The Motion tab now drives **HeyGen HyperFrames** instead of Remotion: the tab, the
+  workspace header and the library label read **HyperFrames**.
+- `data/motion_config.json` points at `Jupiter_Hyperframes` (coordinator port 8762,
+  engine `hyperframes`); the former `Jupiter_Remotion_CLI` project is an archive.
+- The native timeline and the local Codex direction panel share
+  `composition/index.html`. The workspace header's **Export to Library** action
+  renders a snapshot, persists job completion, then imports the MP4 plus the Steam
+  posting kit through `/api/motion/import` (engine-aware headline banner).
+- `data/motion_jobs.json` (runtime job store) is now git-ignored, like the other
+  job stores. Backend error strings were renamed to HyperFrames; the external
+  health id `jupiter-motion-studio` and the `/api/motion/*` routes are unchanged
+  for compatibility.
+- **First real export verified end-to-end:** a completed HyperFrames render was
+  imported into the Library (`Jupiter_Motion_1791200780263-42f971f7.mp4`) with its
+  posting kit. 26 backend regression tests pass.

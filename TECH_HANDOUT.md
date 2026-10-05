@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 3.0.0  
+> **Document Version:** 3.1.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -467,6 +467,8 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **3.1.0** - **HyperFrames engine switch.**
+  * **HyperFrames tab** (`motion_studio.py`, `static/motion-tab.js`): the Motion tab now drives HeyGen HyperFrames (config in `data/motion_config.json`, coordinator port 8762, native Studio preview port 8763). Uses `/api/motion/status`, `/api/motion/start` and `/api/motion/import`. The native timeline and local Codex direction panel share `composition/index.html`. The workspace header's **Export to Library** action renders a snapshot, persists completion, then imports the MP4 and Steam posting kit. `data/motion_jobs.json` is runtime state and git-ignored. Remotion is retained only as an archive of prior output.
 * **3.0.0** - **Studio reliability + Motion Studio release.**
   * **Motion Studio tab** (`motion_studio.py`, `static/motion-tab.js`): drives a local Remotion CLI project (config in `data/motion_config.json`, default port 8761) via `/api/motion/status`, `/api/motion/start` and `/api/motion/import`, importing finished clips straight into the library.
   * **Storage layer** (`shorts_generator/storage.py`): atomic, temp-file JSON writes with stat-invalidated read snapshots, so a crash mid-write can no longer corrupt `jobs.json` / settings.

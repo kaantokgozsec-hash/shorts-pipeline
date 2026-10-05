@@ -4,7 +4,7 @@
 > Autonomous Shorts Studio without re-deriving it. Pair it with `TECH_HANDOUT.md`
 > (architecture + API) and `IMPROVEMENTS.md` (roadmap).
 >
-> **Last updated:** 2026-10-05 · **Version:** 3.0.0
+> **Last updated:** 2026-10-05 · **Version:** 3.1.0
 
 ---
 
@@ -38,7 +38,7 @@ into **1080x1920 vertical shorts**, plus three extra tools the creator actually 
 | **Collage** | Collage | Split-screen "brainrot": meme/clip on top, gameplay below, per-side mute, 60 fps |
 | **Meme Downloader** | Downloader | Stock the material folders from Instagram/TikTok/Shorts (yt-dlp) |
 | **Fixed overlay(s)** | Overlay | Images stuck to the "glass" over every output (logo, bug sticker…) |
-| **Motion Studio** | Motion | Drives an external Remotion CLI project and imports its clips |
+| **HyperFrames** | HyperFrames | Native HeyGen HyperFrames timeline, local Codex chat, and MP4 exports into the Library |
 
 **Run it:** double-click `Launch_Shorts_Studio.bat` → http://127.0.0.1:8555
 (the .bat frees the port itself via `run_dashboard.py`).
@@ -51,7 +51,7 @@ into **1080x1920 vertical shorts**, plus three extra tools the creator actually 
 shorts_pipeline/
 ├─ server.py                 FastAPI: all HTTP endpoints (clipper, collage, downloader, overlay, motion, preview)
 ├─ run_dashboard.py          Launcher: frees port 8555, faulthandler + server.log/crash.log, asyncio noise filter
-├─ motion_studio.py          Motion Studio router (/api/motion/*) + config in data/motion_config.json
+├─ motion_studio.py          HyperFrames router (/api/motion/*) + config in data/motion_config.json
 ├─ shorts_generator/
 │  ├─ concurrency.py         MediaQueue + HEAVY_LOCK + JobCancelled  ← one native media job at a time
 │  ├─ storage.py             Atomic JSON writes + snapshot reads (crash-safe persistence)
@@ -80,9 +80,12 @@ shorts_pipeline/
 **Outside the repo (do not assume they exist elsewhere):**
 - `C:\Users\Kaan\Desktop\JUPITER_MATERIALS\` — memes, gameplays, PNG overlays (`PNG\`), wishlist.
 - `assets/bgm/` — music library. `assets/overlays/` — uploaded overlays.
-- **Motion Studio's Remotion project lives OUTSIDE the repo** —
-  `C:/Users/Kaan/Documents/Codex/2026-10-05/.../Jupiter_Remotion_CLI`, path stored in
-  `data/motion_config.json`, Node from `~/.cache/codex-runtimes/...`. If it moves, Motion breaks.
+- **The active HyperFrames project lives OUTSIDE the repo** —
+  `C:/Users/Kaan/Documents/Codex/2026-10-05/i-x20/outputs/Jupiter_Hyperframes`, path stored in
+  `data/motion_config.json`, Node from `~/.cache/codex-runtimes/...`. Coordinator port 8762;
+  native preview port 8763. `composition/index.html` is shared by timeline and chat edits.
+  Use the workspace header's **Export to Library** action for pipeline imports.
+  The former `Jupiter_Remotion_CLI` project is an archive, not the active editor.
 
 ---
 
@@ -184,7 +187,7 @@ Server health: `GET /api/system` → `code_stale` must be `false` after a restar
 
 ## 8. Open items / next steps
 
-1. **Motion Studio portability** — copy the external Remotion project into `motion/` so the
+1. **HyperFrames portability** — copy the external HyperFrames project into `motion/` so the
    feature is self-contained and versioned.
 2. **SPLIT layout** for two-speaker podcasts (stack speakers, captions on the seam).
 3. **Silence/filler jump-cutting** inside clips (retention).
@@ -199,6 +202,7 @@ Server health: `GET /api/system` → `code_stale` must be `false` after a restar
 ## 9. Release history (tags, all pushed to the private GitHub repo)
 
 ```
+v3.1.0  HyperFrames engine: native timeline + Codex chat, Export to Library (replaces Remotion)
 v3.0.0  Motion Studio tab, atomic storage, analysis cache, MediaQueue, UI refactor
 v2.9.1  Overlay UI: per-row image picker + Add image file
 v2.9.0  Multiple overlays + fixed rotation/crop bug
@@ -212,4 +216,4 @@ v2.6.0  Fixed screen overlay
 v2.5.x  Collage tool (split-screen, split slider, randomize), presets
 ```
 
-**Restore point:** `git reset --hard v3.0.0` (settings/jobs in `data/` are untracked and survive).
+**Restore point:** `git reset --hard v3.1.0` (settings/jobs in `data/` are untracked and survive).

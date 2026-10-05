@@ -1,4 +1,4 @@
-"""Local Motion Studio companion and clip-library import."""
+"""HyperFrames companion: start the local editor and import its exports into the clip library."""
 import json
 import os
 from pathlib import Path
@@ -30,7 +30,7 @@ def health():
     with urlopen(address + '/api/health', timeout=1) as response:
         status = json.load(response)
     if status.get('app') != 'jupiter-motion-studio' or Path(status.get('root', '')).resolve() != Path(settings['project']).resolve():
-        raise RuntimeError('A different application is using the Motion Studio port.')
+        raise RuntimeError('A different application is using the HyperFrames port.')
     return {'ready': True, 'url': address}
 
 
@@ -46,7 +46,7 @@ def ensure_started():
         entry = project / 'motion-server.mjs'
         node = Path(settings['node']).resolve()
         if not entry.is_file() or not node.is_file():
-            raise RuntimeError('Motion Studio files or Node runtime are missing. Check data/motion_config.json.')
+            raise RuntimeError('HyperFrames files or Node runtime are missing. Check data/motion_config.json.')
         if _process is None or _process.poll() is not None:
             log = open(BASE / 'data' / 'motion_studio.log', 'ab')
             try:
@@ -60,7 +60,7 @@ def ensure_started():
                 return health()
             except (OSError, ValueError, RuntimeError):
                 time.sleep(.1)
-        raise RuntimeError('Motion Studio did not start. Check data/motion_studio.log.')
+        raise RuntimeError('HyperFrames did not start. Check data/motion_studio.log.')
 
 
 def _local_mutation(request):
@@ -122,12 +122,12 @@ def import_render(payload: ImportRequest, request: Request):
         shutil.copy2(source, temporary)
         temporary.replace(destination)
         now = time.strftime('%Y-%m-%d %H:%M:%S')
-        short = {'filename': filename, 'title': payload.title, 'headline_banner': 'REMOTION', 'score': None,
+        short = {'filename': filename, 'title': payload.title, 'headline_banner': settings.get('engine', 'motion').upper(), 'score': None,
                  'start_time': 0, 'end_time': payload.duration, 'upload_title': payload.title,
                  'upload_description': 'A physics-based co-op climbing adventure. Wishlist Jupiter on Steam.\nhttps://store.steampowered.com/app/3970800/Jupiter/',
                  'hashtags_text': '#Jupiter #CoopGaming #IndieGame #Steam', 'exists': True}
-        jobs.insert(0, {'id': 'motion_' + payload.id, 'source': 'motion', 'title': payload.title, 'url': 'Jupiter Motion Studio',
-                        'status': 'completed', 'progress': 100, 'current_stage': 'Motion export ready',
+        jobs.insert(0, {'id': 'motion_' + payload.id, 'source': 'motion', 'title': payload.title, 'url': 'Jupiter HyperFrames',
+                        'status': 'completed', 'progress': 100, 'current_stage': 'HyperFrames export ready',
                         'created_at': now, 'updated_at': now, 'shorts': [short], 'logs': [], 'error': None})
         temporary_json = LIBRARY.with_suffix('.json.tmp')
         temporary_json.write_text(json.dumps(jobs, indent=2), encoding='utf-8')

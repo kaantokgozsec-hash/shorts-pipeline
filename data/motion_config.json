@@ -1,5 +1,6 @@
 {
-  "project": "C:/Users/Kaan/Documents/Codex/2026-10-05/i-x20/outputs/Jupiter_Remotion_CLI",
+  "project": "C:/Users/Kaan/Documents/Codex/2026-10-05/i-x20/outputs/Jupiter_Hyperframes",
   "node": "C:/Users/Kaan/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node.exe",
-  "port": 8761
+  "port": 8762,
+  "engine": "hyperframes"
 }

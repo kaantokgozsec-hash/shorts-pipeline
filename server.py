@@ -126,7 +126,7 @@ def startup():
     try:
         motion_studio.ensure_started()
     except Exception as error:
-        print(f"[startup] Motion Studio can be started from its tab: {error}", flush=True)
+        print(f"[startup] HyperFrames can be started from its tab: {error}", flush=True)
     # Worker threads don't survive a restart: anything still "processing"
     # was killed with the previous process and would hang the UI forever.
     for name, fn in (("clipper", data_manager.recover_orphan_jobs),

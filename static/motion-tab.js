@@ -1,4 +1,4 @@
-/* Motion Studio companion: load once, preserve its editing state between views. */
+/* HyperFrames companion: load once, preserve its editing state between views. */
 let motionReady = false;
 let motionOpening = null;
 async function openMotionStudio(force = false) {
@@ -8,17 +8,17 @@ async function openMotionStudio(force = false) {
   const frame = document.getElementById('motionFrame');
   motionOpening = (async () => {
     try {
-      note.hidden = false; note.textContent = 'Opening Jupiter Motion Studio…';
+      note.hidden = false; note.textContent = 'Opening Jupiter HyperFrames…';
       let response = await fetch('/api/motion/status');
-      if (!response.ok) throw new Error('Restart Shorts Studio to load the Motion Studio connection.');
+      if (!response.ok) throw new Error('Shorts Studio could not load its HyperFrames connection.');
       let status = await response.json();
       if (!status.ready) {
         response = await fetch('/api/motion/start', {method:'POST'});
         status = await response.json();
-        if (!response.ok) throw new Error(status.detail || 'Motion Studio could not start.');
+        if (!response.ok) throw new Error(status.detail || 'HyperFrames could not start.');
       }
       const address = new URL(status.url);
-      if (!['127.0.0.1','localhost'].includes(address.hostname) || address.protocol !== 'http:') throw new Error('Unexpected Motion Studio address.');
+      if (!['127.0.0.1','localhost'].includes(address.hostname) || address.protocol !== 'http:') throw new Error('Unexpected HyperFrames address.');
       frame.src = address.href;
       document.getElementById('motionFullWindow').href = address.href;
       frame.hidden = false; note.hidden = true; motionReady = true;

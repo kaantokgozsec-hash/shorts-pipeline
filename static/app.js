@@ -3,7 +3,7 @@ const PAGE_META = {
   collage: ['Collage', 'Split-screen brainrot clips — gameplay + memes'],
   downloader: ['Downloader', 'Stock the meme folders from IG / TikTok / Shorts'],
   overlay: ['Overlay', 'A fixed image stuck to the glass over every output'],
-  motion: ['Motion Studio', 'Direct, preview and export Jupiter campaigns with Remotion'],
+  motion: ['HyperFrames', 'Direct, edit and export Jupiter campaigns with HyperFrames'],
   library: ['Library', 'All rendered shorts and their posting kits'],
   settings: ['Settings', 'Models, keys and hardware'],
   guide: ['Guide', 'How framing, captions and output work'],
@@ -561,7 +561,7 @@ function renderJobs(jobs) {
   const count = document.getElementById('libraryCount');
   let all = [];
   jobs.forEach(job => (job.shorts || []).forEach(s => {
-    if (s.exists !== false) all.push({ ...s, job_id: job.id });
+    if (s.exists !== false) all.push({ ...s, headline_banner: job.source === 'motion' ? 'MOTION DESIGN' : s.headline_banner, job_id: job.id });
   }));
   const query = document.getElementById('librarySearch').value.trim().toLowerCase();
   all = all.filter(s => [s.title, s.upload_title, s.hook_sentence, s.hashtags_text].join(' ').toLowerCase().includes(query));
