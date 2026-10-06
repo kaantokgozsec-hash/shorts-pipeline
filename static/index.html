@@ -403,6 +403,11 @@
                   </select>
                 </div>
               </div>
+              <div style="margin-top:14px;">
+                <label class="label" for="hookTextInput">Hook line (spoken intro)</label>
+                <input type="text" id="hookTextInput" class="input" maxlength="200" placeholder="Leave blank and the AI writes one">
+                <div class="hint">Spoken by the hook narrator above. Typing here overrides the AI hook on every clip in this job.</div>
+              </div>
             </div>
             <div class="card-body">
               <div class="row">
@@ -424,6 +429,11 @@
               <div style="margin-top:16px;">
                 <label class="label">Caption size <span id="capSizeValue" class="kbd">72px</span></label>
                 <input type="range" id="captionSizeInput" min="48" max="130" step="2" value="72" oninput="onCapSizeInput(this.value)">
+              </div>
+              <div style="margin-top:16px;">
+                <label class="label">Caption position <span id="captionPosValue" class="kbd">80% · lower third</span></label>
+                <input type="range" id="captionPosInput" min="0" max="100" step="1" value="80" oninput="onCaptionPosInput()">
+                <div class="hint">0% = top, 50% = middle, 100% = bottom. Direct clips start at the middle line; the live preview follows the slider.</div>
               </div>
             </div>
             <div class="card-body">
@@ -476,8 +486,9 @@
             <div class="card-body">
               <label class="label">Sample caption</label>
               <input type="text" id="sampleTextInput" class="input" value="this one change fixed everything" oninput="onStyleChange()">
-              <label class="label" style="margin-top:14px;">Sample headline banner</label>
-              <input type="text" id="bannerTextInput" class="input" value="NOBODY TELLS YOU" oninput="onStyleChange()">
+              <label class="label" style="margin-top:14px;" for="bannerTextInput">Headline banner (on-screen)</label>
+              <input type="text" id="bannerTextInput" class="input" placeholder="Leave blank and the AI writes one" oninput="onStyleChange()">
+              <div class="hint">Pops in at the top for the first ~3.6s. Typing here overrides the AI banner on every clip in this job.</div>
               <label class="label" style="margin-top:14px;">Highlighted word index <span id="activeWordValue" class="kbd">3</span></label>
               <input type="range" id="activeWordInput" min="0" max="6" step="1" value="3" oninput="onStyleChange()">
             </div>
@@ -1020,7 +1031,7 @@
           <p class="hint"><strong>Direct clip</strong> (Source card) is for footage that is already cut and framed, e.g. a finished vertical short: the whole file is used as one short with no AI moment picking and no crop, while captions, music, hook and overlays still apply.</p>
 
           <h3>3 · Captions, audio, output</h3>
-          <p>Word-level captions are chunked by sentence, punctuation and reading speed, then burned with a karaoke highlight. The hook narrator adds a short intro card, background music is mixed low, and the finished audio is normalised to −14 LUFS for social. Each clip is saved to <span class="kbd">output/</span> with a matching <span class="kbd">.upload.txt</span> posting kit.</p>
+          <p>Word-level captions are chunked by sentence, punctuation and reading speed, then burned with a karaoke highlight. Use the <strong>Caption position</strong> slider to place them anywhere vertically (0% top · 50% middle · 100% bottom). The <strong>Hook line</strong> and <strong>Headline banner</strong> fields let you write the intro voiceover and the on-screen sticker yourself — leave them blank and the AI writes them. The hook narrator adds a short intro card, background music is mixed low, and the finished audio is normalised to −14 LUFS for social. Each clip is saved to <span class="kbd">output/</span> with a matching <span class="kbd">.upload.txt</span> posting kit.</p>
 
           <h3>Music &amp; copyright</h3>
           <p class="hint">Pre-burned commercial music can be claimed by Content ID. For safety, use the royalty-free tracks in the library, or select <em>None</em> and add the trending sound inside the YouTube app at 5–10%.</p>

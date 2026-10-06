@@ -172,6 +172,15 @@ function onCapSizeInput(v) {
   document.getElementById('capSizeValue').innerText = v + 'px';
   onStyleChange();
 }
+function onCaptionPosInput(immediate) {
+  const input = document.getElementById('captionPosInput');
+  if (!input) { onStyleChange(immediate); return; }
+  const v = parseInt(input.value, 10) || 0;
+  const name = v <= 20 ? ' · top' : (v >= 40 && v <= 60 ? ' · middle' : (v >= 65 ? ' · lower third' : ''));
+  const label = document.getElementById('captionPosValue');
+  if (label) label.innerText = v + '%' + name;
+  onStyleChange(immediate);
+}
 function onDirectClipChange() {
   const input = document.getElementById('directClipInput');
   const direct = !!(input && input.checked);
@@ -179,11 +188,15 @@ function onDirectClipChange() {
     const el = document.getElementById(id);
     if (el) el.disabled = direct;
   }
+  // A direct clip is usually a finished phone-format video: captions belong on
+  // the middle line unless the operator already moved the position slider.
+  const pos = document.getElementById('captionPosInput');
+  if (direct && pos && Number(pos.value) === 80) pos.value = '50';
   const hint = document.getElementById('directClipHint');
   if (hint) hint.innerText = direct
     ? 'Direct clip is on: the whole file becomes one short. No AI moment picking and no reframing — captions, music, hook and overlays still apply.'
     : 'Tick this when your file is already the short you want: the whole file becomes one short with no AI moment picking and no crop. Captions, music, hook and overlays still apply.';
-  onStyleChange(true);
+  onCaptionPosInput(true);
 }
 function onStyleChange(immediate) {
   const badge = document.getElementById('previewBadge');
@@ -220,6 +233,7 @@ async function renderPreview() {
     headline_banner: document.getElementById('bannerTextInput').value,
     caption_text: document.getElementById('sampleTextInput').value || 'your captions look like this',
     active_word: parseInt(document.getElementById('activeWordInput').value, 10) || 0,
+    caption_pos: (parseInt(document.getElementById('captionPosInput')?.value, 10) || 80) / 100,
     layout_mode: document.getElementById('directClipInput')?.checked ? 'wide' : document.getElementById('layoutModeInput').value,
     aspect_ratio: document.getElementById('aspectRatioInput').value,
     caption_preset: document.getElementById('presetInput').value,
@@ -494,6 +508,9 @@ async function submitClippingJob() {
     caption_size: parseInt(document.getElementById('captionSizeInput').value, 10),
     caption_color: document.getElementById('captionColorInput').value,
     highlight_color: document.getElementById('highlightColorInput').value,
+    caption_pos: (parseInt(document.getElementById('captionPosInput').value, 10) || 0) / 100,
+    headline_text: document.getElementById('bannerTextInput').value.trim() || null,
+    hook_text: document.getElementById('hookTextInput').value.trim() || null,
   };
   try {
     const res = await studioFetch('/api/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });

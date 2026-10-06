@@ -14,6 +14,8 @@ module.exports = async function run() {
     activeWordValue:'',previewMeta:'',previewImg:''})) fields[id] = {value,parentElement:phone};
   fields.directClipInput = {checked:false, parentElement:phone};
   fields.directClipHint = {innerText:'', parentElement:phone};
+  fields.captionPosInput = {value:'80', parentElement:phone};
+  fields.captionPosValue = {innerText:'', parentElement:phone};
   let requests = [];
   const sandbox = vm.createContext({
     console, setTimeout, clearTimeout, AbortController, Blob, Response,
@@ -81,6 +83,9 @@ module.exports = async function run() {
   assert.equal(fields.previewBadge.innerText,'direct');
   assert.match(fields.directClipHint.innerText,/whole file becomes one short/i);
   assert.equal(JSON.parse(requests[requests.length-1].options.body).layout_mode,'wide');
+  assert.equal(JSON.parse(requests[requests.length-1].options.body).caption_pos,0.5,
+    'Direct clips default the captions to the middle line');
+  assert.equal(fields.captionPosValue.innerText,'50% · middle');
 
   sandbox.fetch = async () => { throw new TypeError('Failed to fetch'); };
   await assert.rejects(sandbox.apiJson('/api/jobs'),/Studio is unreachable/);

@@ -122,6 +122,7 @@ def main():
         font_name="The Bold Font",
         voice_name="none",
         direct=True,
+        caption_pos=0.5,
     )
 
     assert os.path.exists(direct_out) and os.path.getsize(direct_out) > 10000, "no direct output"

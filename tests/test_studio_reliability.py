@@ -310,6 +310,28 @@ class StudioTests(unittest.TestCase):
         self.assertEqual(crop.call_args.kwargs["end_time"], 10.0)
         self.assertEqual(data_manager.get_job(job["id"])["status"], "completed")
 
+    def test_manual_text_and_caption_position_reach_the_render(self):
+        job = data_manager.create_job("demo.mp4", 1, "9:16", direct_clip=True, voice_name="none",
+                                      caption_pos=0.5, headline_text="MY BANNER", hook_text="MY HOOK")
+
+        def render(**options):
+            Path(options["out_path"]).write_bytes(b"rendered")
+
+        transcript = {"duration": 5, "segments": [{"start": 0, "end": 5, "text": "hello"}]}
+        ai = {"start_time": 0., "end_time": 5., "title": "clip", "score": 100,
+              "voiceover_hook": "AI HOOK", "headline_banner": "AI BANNER"}
+        with patch.object(pipeline_runner, "download_youtube_local", return_value="source.mp4"), \
+             patch.object(pipeline_runner, "transcribe_local", return_value=transcript), \
+             patch.object(pipeline_runner, "build_direct_highlight", return_value=ai), \
+             patch.object(clipper, "crop_clip_local", side_effect=render) as crop:
+            pipeline_runner._execute_pipeline_job(job["id"])
+        self.assertEqual(crop.call_args.kwargs["headline_banner"], "MY BANNER")
+        self.assertEqual(crop.call_args.kwargs["voiceover_hook"], "MY HOOK")
+        self.assertEqual(crop.call_args.kwargs["caption_pos"], 0.5)
+        short = data_manager.get_job(job["id"])["shorts"][0]
+        self.assertEqual(short["headline_banner"], "MY BANNER")
+        self.assertEqual(short["voiceover_hook"], "MY HOOK")
+
     def test_launcher_reuses_studio_and_protects_active_jobs(self):
         expected = str(Path(run_dashboard.__file__).resolve().parent / "output")
         for restart in (False, True):

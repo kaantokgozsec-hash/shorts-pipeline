@@ -4,7 +4,7 @@
 > Autonomous Shorts Studio without re-deriving it. Pair it with `TECH_HANDOUT.md`
 > (architecture + API) and `IMPROVEMENTS.md` (roadmap).
 >
-> **Last updated:** 2026-10-06 · **Version:** 3.3.0
+> **Last updated:** 2026-10-06 · **Version:** 3.4.0
 
 ---
 
@@ -34,7 +34,7 @@ into **1080x1920 vertical shorts**, plus the extra tools the creator actually us
 
 | Tool | Tab | What it does |
 |---|---|---|
-| **Clipper** | Create | Long video → N ranked viral shorts (scene-aware reframe, karaoke captions, hook card, BGM) |
+| **Clipper** | Create | Long video → N ranked viral shorts (scene-aware reframe, captions anywhere on screen, manual hook/banner, hook card, BGM) |
 | **Collage** | Collage | Split-screen "brainrot": meme/clip on top, gameplay below, per-side mute, 60 fps |
 | **Meme Downloader** | Downloader | Stock the material folders from Instagram/TikTok/Shorts (yt-dlp) |
 | **Fixed overlay(s)** | Overlay | Images stuck to the "glass" over every output (logo, bug sticker…) |
@@ -109,7 +109,7 @@ $env:PATH = "$bin;" + $env:PATH
 $env:FFMPEG_BIN = "$bin\ffmpeg.exe"; $env:FFPROBE_BIN = "$bin\ffprobe.exe"
 
 .\.venv\Scripts\python.exe -m compileall -q shorts_generator server.py run_dashboard.py motion_studio.py
-.\.venv\Scripts\python.exe tests\test_studio_reliability.py     # 28 unit tests, ~3s
+.\.venv\Scripts\python.exe tests\test_studio_reliability.py     # 29 unit tests, ~3s
 .\.venv\Scripts\python.exe tests\test_dubbing.py                # 18 dubbing tests, ~10s
 .\.venv\Scripts\python.exe tests\selftest_classifier.py
 .\.venv\Scripts\python.exe tests\selftest_overlay.py
@@ -222,6 +222,7 @@ Server health: `GET /api/system` → `code_stale` must be `false` after a restar
 ## 9. Release history (tags, all pushed to the private GitHub repo)
 
 ```
+v3.4.0  Caption position 0-100% (anywhere vertically) + manual hook/banner text; direct clips default captions to middle
 v3.3.0  Voice & Dub tab: cloned local voices, full-length dubbing, translation, captions
 v3.2.0  Direct clip mode: already-cut file → one short, no AI picks, no crop (captions/BGM/hook/overlays stay)
 v3.1.0  HyperFrames engine: native timeline + Codex chat, Export to Library (replaces Remotion)
@@ -238,4 +239,4 @@ v2.6.0  Fixed screen overlay
 v2.5.x  Collage tool (split-screen, split slider, randomize), presets
 ```
 
-**Restore point:** `git reset --hard v3.3.0` (settings/jobs in `data/` are untracked and survive).
+**Restore point:** `git reset --hard v3.4.0` (settings/jobs in `data/` are untracked and survive).

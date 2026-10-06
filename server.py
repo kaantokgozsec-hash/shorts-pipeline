@@ -118,6 +118,9 @@ class CreateJobRequest(BaseModel):
     smoothing_factor: Optional[float] = Field(default=None, ge=0.02, le=0.3)
     force_analysis: bool = False
     direct_clip: bool = False
+    caption_pos: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    headline_text: Optional[str] = Field(default=None, max_length=80)
+    hook_text: Optional[str] = Field(default=None, max_length=200)
 
 
 @app.on_event("startup")
@@ -164,6 +167,7 @@ class PreviewRequest(BaseModel):
     layout_mode: str = "auto"
     aspect_ratio: Literal["9:16", "4:5", "1:1"] = "9:16"
     caption_preset: str = "classic"
+    caption_pos: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
 
 class CollageJobRequest(BaseModel):
@@ -255,6 +259,7 @@ def preview_caption(req: PreviewRequest):
             layout_mode=req.layout_mode,
             aspect_ratio=req.aspect_ratio,
             max_words=presets.get_preset(req.caption_preset)["max_words"],
+            caption_pos=req.caption_pos,
         )
     except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"Preview render failed: {e}")
@@ -525,6 +530,9 @@ def enqueue_job(req: CreateJobRequest):
         smoothing_factor=req.smoothing_factor,
         force_analysis=req.force_analysis,
         direct_clip=req.direct_clip,
+        caption_pos=req.caption_pos,
+        headline_text=req.headline_text,
+        hook_text=req.hook_text,
     )
     pipeline_runner.launch_job_in_background(job["id"])
     return job

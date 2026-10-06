@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 3.3.0  
+> **Document Version:** 3.4.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -138,6 +138,7 @@ To convert 16:9 widescreen into 9:16 vertical shorts without letterboxing, the e
   * *Bangers* (High-energy comic book style)
 * **Semantic Chunking:** Caption blocks break on sentence punctuation, a 4-word / 16-character budget and a maximum on-screen duration (1.6s), so a caption is a short one-line phrase rather than a paragraph.
 * **Word Highlighting:** Single-word karaoke — the active word is highlighted in vibrant electric yellow (`#FFE600`) with a 90%→108% scale pop over 110 ms; inactive words render white with a heavy dark outline.
+* **Anywhere on screen:** the job's `caption_pos` (0..1 of the canvas height, Studio slider 0–100%) anchors the caption block's center via `\an5\pos()` — 0% top, 50% middle, 100% bottom. Omitted/legacy jobs keep the lower-third `margin_v`. The live preview follows the slider.
 * **Unobtrusive Sizing:** `PlayResX/PlayResY = 1080x1920` (native), 72 px captions, 7 px outline, anchored in the lower third (360 px from the bottom) so the footage stays readable.
 * **Pop-In Hook Banner:** A 2–4 word headline sticker pops in for the first 3.6s at the top third of the frame.
 * **Safe Zone Guarding:** Captions sit at $Y \approx 1500\text{px}$ ($78\%$ frame height) to clear TikTok / YouTube Shorts UI buttons.
@@ -264,7 +265,9 @@ the job:
   a landscape source keeps every pixel.
 * **The rest of the process is unchanged** — kinetic captions, BGM mix, hook intro
   card, social loudness normalisation (−14 LUFS), fixed overlays and the
-  `.upload.txt` / `.upload.json` sidecars all still run.
+  `.upload.txt` / `.upload.json` sidecars all still run. The UI defaults a direct
+  clip's captions to the middle line and accepts **manual hook / headline text**
+  (`hook_text`, `headline_text`) that overrides the AI wording on every clip.
 * Stage 2 of the render observes the flag (`crop_clip_local(..., direct=True)`);
   the API field defaults to `false`, so existing jobs and retries behave exactly
   as before.
@@ -344,7 +347,10 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
     "font_name": "The Bold Font",
     "bgm_type": "snowfall_ambient",
     "voice_name": "en-US-AndrewMultilingualNeural",
-    "direct_clip": false
+    "direct_clip": false,
+    "caption_pos": 0.5,
+    "headline_text": "",
+    "hook_text": ""
   }
   ```
 * `DELETE /api/jobs/{job_id}`: Removes job record and cached state.
@@ -360,7 +366,7 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
 ### 5.4. Studio Preview
 * `GET /api/fonts`: Returns the caption fonts discovered in `fonts/`.
 * `GET /api/presets`: Returns the caption style presets (Classic, Hormozi, Minimal, Documentary) and the default key. All presets currently resolve to the proven Classic styling (`shorts_generator/presets.py` is the single source of truth to differentiate them later).
-* `POST /api/preview-caption`: Body `{font_name, font_size, primary_color, highlight_color, headline_banner, caption_text, active_word, layout_mode}` → returns a real **1080x1920 PNG** of the caption style and framing schematic. Used by the Studio preview pane; no video decode, safe to call on every slider change.
+* `POST /api/preview-caption`: Body `{font_name, font_size, primary_color, highlight_color, headline_banner, caption_text, active_word, layout_mode, aspect_ratio, caption_preset, caption_pos}` → returns a real **1080x1920 PNG** of the caption style and framing schematic. Used by the Studio preview pane; no video decode, safe to call on every slider change.
 
 ### 5.5. Collage Tool (separate from the clipper)
 * `GET /api/collage/materials`: Scans `COLLAGE_ROOT` (default `JUPITER_MATERIALS`) and returns each folder with its videos (name, path, duration, size, fps, has_audio).
@@ -534,6 +540,11 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **3.4.0** - **Caption position + manually written hook/banner.**
+  * `caption_pos` (0..1) places the caption block anywhere vertically via `\an5\pos()` in the ASS engine — 0% top, 50% middle line, 100% bottom; the Studio slider (0–100%) drives it and the live preview follows. Legacy jobs without the field keep the exact lower-third placement.
+  * Manual `headline_text` (on-screen sticker) and `hook_text` (spoken intro line) override the AI wording on every clip in the job; blank fields keep AI behaviour. The preview banner input is now the real banner field.
+  * Direct clips default the caption slider to the middle line (phone-format sources) unless the operator already moved it.
+  * API: new `CreateJobRequest`/`PreviewRequest` fields; job store and retry carry them. Tests: 29 reliability (new manual-override test), caption-position ASS assertions, direct clipper render with middle captions, UI check asserts the 50% default.
 * **3.3.0** - **Voice & Dub tab (full-length dubbing).**
   * Saved cloned voices (3–20 s references, local `data/dubbing/voices/`), optional LLM translation, editable timed script, optional captions at native dimensions, optional Demucs background retention.
   * Speech runs locally through the official VoiceStudio backend in a separate pinned environment (`tools/setup_voice_studio.ps1`, `127.0.0.1:3900`, no TTS token charges); the tab can start it.

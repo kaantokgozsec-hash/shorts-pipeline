@@ -157,6 +157,7 @@ def render_caption_preview(
     show_safe_zones: bool = True,
     aspect_ratio: str = "9:16",
     max_words: int = 4,
+    caption_pos: Optional[float] = None,
 ) -> bytes:
     """Render the preview PNG and return its bytes."""
     rw, rh = map(int, aspect_ratio.split(":"))
@@ -225,13 +226,20 @@ def render_caption_preview(
             scale = max_line_w / worst
             cap_font = _load_font(font_name, max(12, int(effective_size * scale)))
 
-        y0 = int(H * 0.80)
         line_h = int(effective_size * 1.18)
+        if caption_pos is None:
+            # Legacy lower-third: the last line sits at 80% of the canvas.
+            center_y = int(H * 0.80) - (len(lines) - 1) * line_h // 2
+        else:
+            try:
+                center_y = int(H * min(max(float(caption_pos), 0.0), 1.0))
+            except (TypeError, ValueError):
+                center_y = int(H * 0.80) - (len(lines) - 1) * line_h // 2
         for li, line in enumerate(lines):
             widths = [draw.textlength(w.upper(), font=cap_font) for w in line]
             total = sum(widths) + gap * (len(line) - 1)
             x = (W - total) / 2
-            y = y0 - (len(lines) - 1 - li) * line_h
+            y = int(center_y + (li - (len(lines) - 1) / 2) * line_h)
             # Map this line's words back to the global active index.
             base = 0 if li == 0 else len(lines[0])
             for i, w in enumerate(line):

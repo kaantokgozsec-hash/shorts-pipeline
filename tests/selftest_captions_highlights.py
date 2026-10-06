@@ -49,6 +49,23 @@ def test_ass_render():
     print("  ASS generation OK")
 
 
+def test_caption_position():
+    segs = [{"start": 0.0, "end": 1.0, "text": "Hello world", "words": [
+        {"word": "Hello", "start": 0.0, "end": 0.5},
+        {"word": "world", "start": 0.5, "end": 1.0},
+    ]}]
+    middle = os.path.join(TMP, "middle.ass")
+    subs.generate_kinetic_ass_subtitles(segs, middle, caption_pos=0.5)
+    assert r"\an5\pos(540,960)" in open(middle, encoding="utf-8").read()
+    low = os.path.join(TMP, "low.ass")
+    subs.generate_kinetic_ass_subtitles(segs, low, caption_pos=0.8)
+    assert r"\an5\pos(540,1536)" in open(low, encoding="utf-8").read()
+    legacy = os.path.join(TMP, "legacy.ass")
+    subs.generate_kinetic_ass_subtitles(segs, legacy)
+    assert r"\an5\pos" not in open(legacy, encoding="utf-8").read()
+    print("  caption position OK (0.5 -> 540,960 · 0.8 -> 540,1536 · default legacy)")
+
+
 def test_boundary_snapping():
     transcript = {
         "duration": 30.0,
@@ -107,6 +124,7 @@ if __name__ == "__main__":
     print("subtitle + highlight self-test")
     test_subtitle_chunking()
     test_ass_render()
+    test_caption_position()
     test_boundary_snapping()
     test_rerank()
     test_loudnorm()

@@ -89,6 +89,11 @@ def _execute_pipeline_job(job_id: str):
     voice_name = job.get("voice_name", "en-US-AndrewMultilingualNeural")
     layout_mode = job.get("layout_mode", "auto")
     direct_clip = bool(job.get("direct_clip"))
+    caption_pos = job.get("caption_pos")
+    caption_pos = float(caption_pos) if caption_pos is not None else None
+    # Manual on-screen text overrides whatever the AI wrote for every clip.
+    manual_headline = (job.get("headline_text") or "").strip()
+    manual_hook = (job.get("hook_text") or "").strip()
     # Caption preset supplies the base style; explicit job fields override it.
     style = presets.resolve_style(job)
     font_name = style["font_name"]
@@ -257,8 +262,8 @@ def _execute_pipeline_job(job_id: str):
             out_path = os.path.join(out_dir, out_filename)
 
             from .local.clipper import crop_clip_local
-            v_hook = h.get("voiceover_hook") or h.get("hook_sentence") or ""
-            banner = h.get("headline_banner") or h.get("title") or ""
+            v_hook = manual_hook or h.get("voiceover_hook") or h.get("hook_sentence") or ""
+            banner = manual_headline or h.get("headline_banner") or h.get("title") or ""
 
             crop_clip_local(
                 source_path=source_path,
@@ -285,6 +290,7 @@ def _execute_pipeline_job(job_id: str):
                 punch_in=job.get("punch_in", True),
                 smoothing_factor=job.get("smoothing_factor"),
                 direct=direct_clip,
+                caption_pos=caption_pos,
             )
 
             # Fixed screen overlay(s) - composited last so they stay on the glass.

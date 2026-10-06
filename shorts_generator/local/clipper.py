@@ -101,6 +101,7 @@ def crop_clip_local(
     punch_in: Optional[bool] = None,
     smoothing_factor: Optional[float] = None,
     direct: bool = False,
+    caption_pos: Optional[float] = None,
 ) -> str:
     """Cut, reframe, burn kinetic subtitles, mix subtle BGM, and prepend hyped hook intro card.
 
@@ -151,6 +152,7 @@ def crop_clip_local(
             margin_v=caption_margin_v,
             banner_size=caption_banner_size,
             max_words=caption_max_words,
+            caption_pos=caption_pos,
         )
 
         # Step 4: Layer Background Music (volume / start offset / fades)

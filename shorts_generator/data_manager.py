@@ -163,6 +163,9 @@ def create_job(
     smoothing_factor: Optional[float] = None,
     force_analysis: bool = False,
     direct_clip: bool = False,
+    caption_pos: Optional[float] = None,
+    headline_text: Optional[str] = None,
+    hook_text: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Create and persist a new job in queued state."""
     init_storage()
@@ -193,6 +196,9 @@ def create_job(
         "smoothing_factor": smoothing_factor,
         "force_analysis": force_analysis,
         "direct_clip": direct_clip,
+        "caption_pos": caption_pos,
+        "headline_text": headline_text,
+        "hook_text": hook_text,
         "shorts": [],
         "logs": ["[system] Job registered. Queued for GPU execution."],
         "error": None,

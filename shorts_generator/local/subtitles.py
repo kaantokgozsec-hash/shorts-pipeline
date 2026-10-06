@@ -137,8 +137,14 @@ def generate_kinetic_ass_subtitles(
     max_words: int = MAX_WORDS_PER_BLOCK,
     canvas_width: int = PLAY_RES_X,
     canvas_height: int = PLAY_RES_Y,
+    caption_pos: Optional[float] = None,
 ) -> str:
-    """Generate an Advanced SubStation Alpha script with word-level pop animation."""
+    """Generate an Advanced SubStation Alpha script with word-level pop animation.
+
+    ``caption_pos`` (0..1 of the canvas height) anchors the caption block's
+    **center** anywhere on screen (e.g. ``0.5`` = middle line). ``None`` keeps
+    the legacy bottom-third ``alignment``/``margin_v`` placement.
+    """
     primary_ass = _to_ass_color(primary_color, "#FFFFFF")
     outline = max(1, round(7 * canvas_height / PLAY_RES_Y))
     shadow = max(1, round(3 * canvas_height / PLAY_RES_Y))
@@ -146,6 +152,15 @@ def generate_kinetic_ass_subtitles(
     # Inline colour tags use &HBBGGRR& (no alpha), unlike the style colours.
     primary_inline = _to_ass_inline(primary_color, "#FFFFFF")
     highlight_inline = _to_ass_inline(highlight_color, "#FFE600")
+
+    # Arbitrary on-screen placement: \an5 puts the block's center on \pos.
+    pos_tag = ""
+    if caption_pos is not None:
+        try:
+            position = min(max(float(caption_pos), 0.0), 1.0)
+            pos_tag = "{\\an5\\pos(%d,%d)}" % (round(canvas_width / 2), round(position * canvas_height))
+        except (TypeError, ValueError):
+            pos_tag = ""
 
     header = f"""[Script Info]
 Title: Viral Kinetic Subtitles
@@ -179,7 +194,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if text:
                 events.append(
                     f"Dialogue: 0,{_format_ass_timestamp(float(seg['start']))},"
-                    f"{_format_ass_timestamp(float(seg['end']))},Default,,0,0,0,,{text}"
+                    f"{_format_ass_timestamp(float(seg['end']))},Default,,0,0,0,,{pos_tag}{text}"
                 )
             continue
 
@@ -213,7 +228,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
                 events.append(
                     f"Dialogue: 0,{_format_ass_timestamp(w_start)},"
-                    f"{_format_ass_timestamp(w_end)},Default,,0,0,0,,{' '.join(parts)}"
+                    f"{_format_ass_timestamp(w_end)},Default,,0,0,0,,{pos_tag}{' '.join(parts)}"
                 )
 
     content = header + "\n".join(events) + "\n"
@@ -234,6 +249,7 @@ def apply_ass_subtitles(
     margin_v: int = DEFAULT_MARGIN_V,
     banner_size: int = DEFAULT_BANNER_SIZE,
     max_words: int = MAX_WORDS_PER_BLOCK,
+    caption_pos: Optional[float] = None,
 ) -> str:
     """Burn kinetic ASS subtitles directly using FFmpeg with fontsdir."""
     ass_path = video_path + ".kinetic.ass"
@@ -245,6 +261,7 @@ def apply_ass_subtitles(
             segments, ass_path, headline_banner=headline_banner, font_name=font_name,
             font_size=font_size, primary_color=primary_color, highlight_color=highlight_color,
             margin_v=margin_v, banner_size=banner_size, max_words=max_words,
+            caption_pos=caption_pos,
         )
         escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
         cmd = [
@@ -276,6 +293,7 @@ def apply_kinetic_captions(
     margin_v: int = DEFAULT_MARGIN_V,
     banner_size: int = DEFAULT_BANNER_SIZE,
     max_words: int = MAX_WORDS_PER_BLOCK,
+    caption_pos: Optional[float] = None,
 ) -> str:
     """Master entry point: ultra-fast, perfectly-synced kinetic ASS subtitle engine."""
     return apply_ass_subtitles(
@@ -283,4 +301,5 @@ def apply_kinetic_captions(
         headline_banner=headline_banner, font_name=font_name,
         font_size=font_size, primary_color=primary_color, highlight_color=highlight_color,
         margin_v=margin_v, banner_size=banner_size, max_words=max_words,
+        caption_pos=caption_pos,
     )

@@ -438,3 +438,22 @@ All 265 pre-existing video/PNG files remained unchanged.
   waits for dubbing jobs (404-tolerant for older builds). Fixed the new test's
   missing repo-root `sys.path` insert so `python tests/test_dubbing.py` runs as
   documented. No existing media or settings were touched.
+
+## Caption position + manual hook/banner — 6 October 2026
+
+- New **Caption position** slider in the Create tab: the caption block can sit
+  anywhere vertically (0% top · 50% middle line · 100% bottom). The render uses an
+  ASS `\an5\pos()` anchor, and the live Studio preview moves with the slider.
+- **Direct clips default to the middle line** (the phone-format workflow from the
+  reference): tick *Direct clip*, drop the finished video in, and captions land in
+  the middle automatically — move the slider to fine-tune.
+- **Write the hook/starting text yourself**: the *Headline banner (on-screen)* and
+  *Hook line (spoken intro)* fields override the AI wording on every clip in the
+  job; leave them blank to keep AI behaviour. Blank/legacy jobs render exactly as
+  before (lower third).
+- Plumbing: `caption_pos` / `headline_text` / `hook_text` travel through the API,
+  job store, retry and `/api/preview-caption`; `clipper` passes the position into
+  the caption engine. Tests: 29 reliability (new manual-override test), ASS
+  position assertions (540,960 for the middle), direct clipper render with middle
+  captions, and the UI check now asserts the 50% default — all existing tests
+  still pass.

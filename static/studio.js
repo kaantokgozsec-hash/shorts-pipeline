@@ -252,6 +252,7 @@ function restoreDraft(view) {
     if (!view || view === 'create') {
       onSmoothingInput(document.getElementById('smoothingRange').value);
       onCapSizeInput(document.getElementById('captionSizeInput').value);
+      onCaptionPosInput();
       onBgmVolume(document.getElementById('bgmVolume').value);
       onBgmStart(document.getElementById('bgmStart').value);
       onBgmChange();
