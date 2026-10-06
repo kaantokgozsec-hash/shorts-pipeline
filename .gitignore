@@ -9,6 +9,8 @@ data/download_jobs.json
 data/motion_jobs.json
 data/dubbing/
 data/analysis_cache/
+data/caption_reviews/
+data/overlay_video/
 data/cookies.txt
 data/meme_download_archive.txt
 data/server.log

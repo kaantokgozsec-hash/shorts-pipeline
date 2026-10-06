@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import analysis_cache, data_manager, presets
+from . import analysis_cache, caption_review, data_manager, presets
 from .concurrency import MEDIA_QUEUE, JobCancelled, check_cancelled
 from .highlights import build_direct_highlight, build_upload_kit, get_highlights
 from .local.downloader import download_youtube_local
@@ -89,6 +89,7 @@ def _execute_pipeline_job(job_id: str):
     voice_name = job.get("voice_name", "en-US-AndrewMultilingualNeural")
     layout_mode = job.get("layout_mode", "auto")
     direct_clip = bool(job.get("direct_clip"))
+    review_captions = bool(job.get("review_captions"))
     caption_pos = job.get("caption_pos")
     caption_pos = float(caption_pos) if caption_pos is not None else None
     # Manual on-screen text overrides whatever the AI wrote for every clip.
@@ -110,6 +111,10 @@ def _execute_pipeline_job(job_id: str):
         check_cancelled(data_manager, job_id)
         # Load latest settings (picks up any newly saved API keys)
         settings = data_manager.load_settings()
+
+        # Careful captions: an approved review resumes straight to rendering.
+        review = caption_review.load(job_id) if review_captions else None
+        resumed = bool(review and job.get("captions_approved"))
 
         # --- STEP 1: Ingestion ---
         last_download_update = 0.0
@@ -142,38 +147,55 @@ def _execute_pipeline_job(job_id: str):
         )
 
         check_cancelled(data_manager, job_id)
-        # --- STEP 2: Transcription ---
-        def on_transcribe_progress(current_s: float, total_s: float):
-            pct = int((current_s / total_s) * 100) if total_s > 0 else 0
-            p = 20 + int(pct * 0.35)
-            cur_min = int(current_s // 60)
-            tot_min = int(total_s // 60)
+        # --- STEP 2: Transcription (skipped when resuming an approved review) ---
+        transcript = None
+        if resumed:
             data_manager.update_job(
                 job_id,
-                progress=p,
-                stage=f"[2/5] Transcribing audio: {cur_min}m/{tot_min}m ({pct}%)...",
+                progress=55,
+                stage="[2/5] Reviewed captions approved - skipping transcription...",
+                log_line="Reusing the approved caption review; no transcription needed.",
             )
+        else:
+            def on_transcribe_progress(current_s: float, total_s: float):
+                pct = int((current_s / total_s) * 100) if total_s > 0 else 0
+                p = 20 + int(pct * 0.35)
+                cur_min = int(current_s // 60)
+                tot_min = int(total_s // 60)
+                data_manager.update_job(
+                    job_id,
+                    progress=p,
+                    stage=f"[2/5] Transcribing audio: {cur_min}m/{tot_min}m ({pct}%)...",
+                )
 
-        data_manager.update_job(
-            job_id,
-            progress=22,
-            stage="[2/5] Loading the configured Whisper model...",
-            log_line="Running faster-whisper with millisecond word timestamps...",
-        )
-        transcript = transcribe_local(source_path, progress_callback=on_transcribe_progress)
-        segments_count = len(transcript.get("segments", []))
-        total_duration = transcript.get("duration", 0.0)
-        data_manager.update_job(
-            job_id,
-            progress=55,
-            log_line=f"Transcribed {segments_count} segments ({total_duration:.1f}s audio duration).",
-        )
+            data_manager.update_job(
+                job_id,
+                progress=22,
+                stage="[2/5] Loading the configured Whisper model...",
+                log_line="Running faster-whisper with millisecond word timestamps...",
+            )
+            transcript = transcribe_local(source_path, progress_callback=on_transcribe_progress)
+            segments_count = len(transcript.get("segments", []))
+            total_duration = transcript.get("duration", 0.0)
+            data_manager.update_job(
+                job_id,
+                progress=55,
+                log_line=f"Transcribed {segments_count} segments ({total_duration:.1f}s audio duration).",
+            )
 
         check_cancelled(data_manager, job_id)
         # --- STEP 3: Highlight Scoring (direct clips skip the AI entirely) ---
         provider = settings.get("llm_provider", "deepseek")
         model_name = settings.get(provider + "_model", provider)
-        if direct_clip:
+        if resumed:
+            top = [clip.get("highlight") or {} for clip in review.get("clips", [])]
+            data_manager.update_job(
+                job_id,
+                progress=70,
+                stage=f"[3/5] Rendering {len(top)} approved clip(s)...",
+                log_line="Using the approved caption script (word timings unchanged).",
+            )
+        elif direct_clip:
             data_manager.update_job(
                 job_id,
                 progress=60,
@@ -234,6 +256,20 @@ def _execute_pipeline_job(job_id: str):
                 log_line=f"Extracted top {len(top)} viral moments (Highest score: {top[0].get('score', 0)}/100).",
             )
 
+        # Careful captions: pause here so the operator can fix names before render.
+        if review_captions and not resumed:
+            review = caption_review.build_from_transcript(
+                job_id, top, transcript or {"segments": [], "duration": 0}, style["max_words"])
+            line_count = sum(len(clip.get("lines", [])) for clip in review.get("clips", []))
+            data_manager.update_job(
+                job_id,
+                status="awaiting_review",
+                progress=70,
+                stage=f"Careful captions: review {line_count} line(s), fix names, then Approve & render",
+                log_line="Paused before render. Editing a line keeps its timing; the video is not re-cut.",
+            )
+            return
+
         # --- STEP 4 & 5: Framing fit & subtitles ---
         data_manager.update_job(
             job_id,
@@ -265,6 +301,16 @@ def _execute_pipeline_job(job_id: str):
             v_hook = manual_hook or h.get("voiceover_hook") or h.get("hook_sentence") or ""
             banner = manual_headline or h.get("headline_banner") or h.get("title") or ""
 
+            caption_lines = None
+            if resumed:
+                approved = (review.get("clips") or [])[idx - 1] if idx - 1 < len(review.get("clips") or []) else {}
+                caption_lines = [
+                    {"start": line["start"], "end": line["end"],
+                     "text": " ".join(w["word"] for w in line.get("words", [])),
+                     "words": line.get("words", [])}
+                    for line in approved.get("lines", [])
+                ]
+
             crop_clip_local(
                 source_path=source_path,
                 start_time=float(h["start_time"]),
@@ -291,6 +337,7 @@ def _execute_pipeline_job(job_id: str):
                 smoothing_factor=job.get("smoothing_factor"),
                 direct=direct_clip,
                 caption_pos=caption_pos,
+                caption_lines=caption_lines,
             )
 
             # Fixed screen overlay(s) - composited last so they stay on the glass.

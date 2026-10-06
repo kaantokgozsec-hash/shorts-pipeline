@@ -3,6 +3,7 @@ const PAGE_META = {
   collage: ['Collage', 'Split-screen brainrot clips — gameplay + memes'],
   downloader: ['Downloader', 'Stock the meme folders from IG / TikTok / Shorts'],
   overlay: ['Overlay', 'A fixed image stuck to the glass over every output'],
+  overlayvideo: ['Overlay Video', 'Upload a video, get it back with the overlay preset — nothing else'],
   dubbing: ['Voice & Dubbing', 'Full-length voiceovers, saved voices and optional captions'],
   motion: ['HyperFrames', 'Direct, edit and export Jupiter campaigns with HyperFrames'],
   library: ['Library', 'Rendered videos and posting kits'],
@@ -91,6 +92,7 @@ function switchView(name, navigate = true) {
   if (navigate) history.pushState({view:name},'', '#' + name);
   window.scrollTo({top:viewScroll[name] || 0,behavior:'instant'});
   if (name === 'dubbing' && typeof loadDubbing === 'function') loadDubbing();
+  if (name === 'overlayvideo' && typeof loadOverlayVideo === 'function') loadOverlayVideo();
 }
 
 /* ---------- System ---------- */
@@ -503,6 +505,7 @@ async function submitClippingJob() {
     punch_in: document.getElementById('punchInInput').checked,
     force_analysis: document.getElementById('forceAnalysisInput').checked,
     direct_clip: document.getElementById('directClipInput').checked,
+    review_captions: document.getElementById('reviewInput').checked,
     smoothing_factor: parseFloat(document.getElementById('smoothingRange').value),
     caption_preset: document.getElementById('presetInput').value,
     caption_size: parseInt(document.getElementById('captionSizeInput').value, 10),
@@ -579,6 +582,87 @@ function renderActiveJob(job) {
   } else if (job.status === 'cancelled' || job.status === 'cancelling') {
     document.getElementById('activeProgressPct').innerText = job.status === 'cancelled' ? 'Cancelled' : 'Stopping…';
   }
+  const reviewPanel = document.getElementById('captionReviewPanel');
+  if (reviewPanel) {
+    const waiting = job.status === 'awaiting_review';
+    reviewPanel.hidden = !waiting;
+    if (waiting && captionReview.jobId !== job.id) loadCaptionReview(job.id);
+  }
+}
+
+/* ---------- Careful captions review ---------- */
+let captionReview = {jobId:'', revision:'', clips:[]};
+
+function captionTime(seconds) {
+  const v = Math.max(0, Number(seconds) || 0);
+  const m = Math.floor(v / 60), s = v % 60;
+  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+}
+
+async function loadCaptionReview(jobId) {
+  try {
+    const data = await apiJson(`/api/jobs/${jobId}/captions`);
+    captionReview = {jobId, revision: data.revision, clips: data.clips || []};
+    renderCaptionReview();
+  } catch (e) {
+    document.getElementById('captionReviewLines').innerHTML = `<div class="banner banner-err">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function renderCaptionReview() {
+  const box = document.getElementById('captionReviewLines');
+  if (!captionReview.clips.length) { box.innerHTML = '<div class="hint">No caption lines to review.</div>'; return; }
+  box.innerHTML = captionReview.clips.map(clip => `
+    <div style="margin-bottom:12px;">
+      <div class="hint" style="margin:0 0 5px;font-weight:600;">Clip ${clip.index} · ${escapeHtml(clip.title || '')}</div>
+      ${(clip.lines || []).map((line, li) => `
+        <div style="display:flex;gap:8px;align-items:center;margin:3px 0;">
+          <span class="kbd" style="min-width:56px;text-align:center;">${captionTime(line.start)}</span>
+          <input class="input" style="flex:1;padding:6px 9px;" data-clip="${clip.index}" data-line="${li}" value="${escapeHtml(line.text)}">
+        </div>`).join('')}
+    </div>`).join('');
+}
+
+function collectCaptionEdits() {
+  return captionReview.clips.map(clip => ({
+    index: clip.index,
+    lines: [...document.querySelectorAll(`#captionReviewLines input[data-clip="${clip.index}"]`)].map(input => ({text: input.value})),
+  }));
+}
+
+async function saveCaptionReview(silent) {
+  const state = document.getElementById('reviewState');
+  try {
+    const data = await apiJson(`/api/jobs/${captionReview.jobId}/captions`, {
+      method:'PUT', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({revision: captionReview.revision, clips: collectCaptionEdits()}),
+    });
+    captionReview = {jobId: captionReview.jobId, revision: data.revision, clips: data.clips || []};
+    renderCaptionReview();
+    if (state) state.innerText = 'Saved';
+    if (!silent) showToast('Caption edits saved', 'ok');
+    return true;
+  } catch (e) {
+    if (state) state.innerText = '';
+    showToast(e.message, 'bad');
+    return false;
+  }
+}
+
+async function approveCaptionReview() {
+  const button = document.getElementById('reviewApproveBtn');
+  if (button.disabled) return;
+  setButtonBusy(button, true, 'Approving…');
+  try {
+    if (!(await saveCaptionReview(true))) return;
+    await apiJson(`/api/jobs/${captionReview.jobId}/approve`, {method:'POST'});
+    document.getElementById('captionReviewPanel').hidden = true;
+    captionReview = {jobId:'', revision:'', clips:[]};
+    showToast('Approved — rendering the corrected captions', 'ok');
+    startPolling();
+    await loadJobs();
+  } catch (e) { showToast(e.message, 'bad'); }
+  finally { setButtonBusy(button, false); }
 }
 
 function startPolling() {
@@ -1258,4 +1342,103 @@ function showToast(msg, kind) {
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
   return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
+}
+
+/* ---------- Overlay Video (exact video, overlay preset only) ---------- */
+let ovvJobId = null, ovvTimer = null;
+
+function onOverlayVideoFile(input) {
+  const name = input.files && input.files[0] ? input.files[0].name : '';
+  document.getElementById('ovvFileName').innerText = name || 'No file chosen';
+  if (name) document.getElementById('ovvPath').value = '';
+}
+
+async function loadOverlayVideo() {
+  try {
+    const [settings, jobs] = await Promise.all([apiJson('/api/settings'), apiJson('/api/overlay-video/jobs')]);
+    const list = Array.isArray(settings.overlays) ? settings.overlays
+      : (settings.overlay && settings.overlay.image ? [settings.overlay] : []);
+    const active = list.filter(s => s && s.enabled !== false && s.image);
+    document.getElementById('ovvSpecCount').innerText = active.length
+      ? `${active.length} overlay${active.length === 1 ? '' : 's'} active`
+      : 'no overlays — unchanged copy';
+    if (jobs && jobs.length) renderOverlayVideoJob(jobs[0]);
+  } catch (e) { viewNotice('overlayvideo', 'ovv-load', e.message, loadOverlayVideo); }
+}
+
+function renderOverlayVideoJob(job) {
+  ovvJobId = job.id;
+  document.getElementById('ovvStatus').innerText = job.status;
+  document.getElementById('ovvStage').innerText = job.current_stage || '';
+  document.getElementById('ovvProgressFill').style.width = `${job.progress || 0}%`;
+  const player = document.getElementById('ovvPlayer');
+  const link = document.getElementById('ovvDownload');
+  if (job.status === 'completed' && job.filename) {
+    const url = `/api/overlay-video/media/${encodeURIComponent(job.filename)}`;
+    if (player.dataset.src !== url) {
+      player.dataset.src = url; player.src = url; player.load();
+    }
+    player.style.display = 'block';
+    link.href = url; link.download = job.filename; link.style.display = 'inline-block';
+  }
+  if (['queued', 'processing'].includes(job.status)) startOvvPolling(); else stopOvvPolling();
+}
+
+function startOvvPolling() {
+  if (ovvTimer) return;
+  ovvTimer = setInterval(async () => {
+    if (document.hidden || currentView !== 'overlayvideo' || !ovvJobId) return;
+    try { renderOverlayVideoJob(await apiJson(`/api/overlay-video/jobs/${ovvJobId}`)); } catch (_) {}
+  }, 1500);
+}
+function stopOvvPolling() { if (ovvTimer) { clearInterval(ovvTimer); ovvTimer = null; } }
+
+async function startOverlayVideo() {
+  const file = document.getElementById('ovvFile').files[0];
+  const path = document.getElementById('ovvPath').value.trim();
+  if (!file && !path) { showToast('Choose a video or paste a path first', 'bad'); return; }
+  const btn = document.getElementById('ovvStartBtn');
+  if (btn.disabled) return;
+  setButtonBusy(btn, true, 'Uploading…');
+  try {
+    let job;
+    if (file) {
+      const form = new FormData(); form.append('file', file);
+      job = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/overlay-video/upload');
+        xhr.upload.onprogress = event => {
+          if (!event.lengthComputable) return;
+          const pct = Math.round(event.loaded / event.total * 100);
+          document.getElementById('ovvProgressFill').style.width = pct + '%';
+          document.getElementById('ovvStage').innerText = `Uploading… ${pct}%`;
+        };
+        xhr.onload = () => {
+          try {
+            const data = JSON.parse(xhr.responseText || '{}');
+            if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+            else reject(new Error(data.detail || `Upload failed (${xhr.status})`));
+          } catch (_) { reject(new Error('Upload failed')); }
+        };
+        xhr.onerror = () => reject(new Error('Upload failed'));
+        xhr.send(form);
+      });
+      document.getElementById('ovvFileName').innerText = 'Uploaded';
+      document.getElementById('ovvFile').value = '';
+    } else {
+      job = await apiJson('/api/overlay-video', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path }), timeout: 120000,
+      });
+      document.getElementById('ovvPath').value = '';
+    }
+    renderOverlayVideoJob(job);
+    showToast('Overlay video queued', 'ok');
+    startOvvPolling();
+  } catch (e) {
+    showToast(e.message, 'bad');
+    document.getElementById('ovvStage').innerText = e.message;
+  } finally {
+    setButtonBusy(btn, false);
+  }
 }

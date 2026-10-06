@@ -278,6 +278,7 @@
       <button class="nav-item" data-view="collage" onclick="switchView('collage')"><span class="ico" aria-hidden="true">▥</span><span class="nav-text">Collage</span></button>
       <button class="nav-item" data-view="downloader" onclick="switchView('downloader')"><span class="ico" aria-hidden="true">⤓</span><span class="nav-text">Downloader</span></button>
       <button class="nav-item" data-view="overlay" onclick="switchView('overlay')"><span class="ico" aria-hidden="true">◉</span><span class="nav-text">Overlay</span></button>
+      <button class="nav-item" data-view="overlayvideo" onclick="switchView('overlayvideo')"><span class="ico" aria-hidden="true">▣</span><span class="nav-text">Overlay Video</span></button>
       <button class="nav-item" data-view="dubbing" onclick="switchView('dubbing')"><span class="ico" aria-hidden="true">♫</span><span class="nav-text">Voice &amp; Dub</span></button>
       <button class="nav-item" data-view="motion" onclick="switchView('motion')"><span class="ico" aria-hidden="true">▷</span><span class="nav-text">HyperFrames</span></button>
       <button class="nav-item" data-view="library" onclick="switchView('library')"><span class="ico" aria-hidden="true">▤</span><span class="nav-text">Library</span></button>
@@ -320,6 +321,8 @@
               <div class="hint">Long-form podcasts, interviews, documentaries and webinars work best.</div>
               <label class="toggle" style="margin-top:12px;"><input type="checkbox" id="directClipInput" onchange="onDirectClipChange()"> Direct clip — my file is already cut (no AI picks, no crop)</label>
               <div class="hint" id="directClipHint">Tick this when your file is already the short you want: the whole file becomes one short with no AI moment picking and no crop. Captions, music, hook and overlays still apply.</div>
+              <label class="toggle" style="margin-top:12px;"><input type="checkbox" id="reviewInput"> Careful captions — review &amp; fix names before render</label>
+              <div class="hint">The job pauses after the AI picks the moments. Fix any wrong names in the caption lines (timings never move), then Approve to render. Works with Direct clip too.</div>
               <label class="toggle" style="margin-top:12px;"><input type="checkbox" id="forceAnalysisInput"> Request fresh AI picks</label>
               <div class="hint">Re-runs reuse matching rankings and posting kits. Turn this on to ask the model for new picks.</div>
             </div>
@@ -515,6 +518,17 @@
           <div class="bar"><div class="bar-fill" id="progressBarFill"></div></div>
           <div class="stage" id="activeStageText">Initialising…</div>
           <div class="logs" id="activeLogTerminal"><div>[system] Listening for pipeline events…</div></div>
+          <div id="captionReviewPanel" hidden style="margin-top:14px;border-top:1px solid var(--border);padding-top:14px;">
+            <div class="banner banner-info">
+              <div><strong>Careful captions.</strong> Fix wrong names or words below — the timing stays exactly as heard. Approve when it reads right.</div>
+            </div>
+            <div id="captionReviewLines" style="max-height:340px;overflow:auto;margin-top:10px;"></div>
+            <div class="row" style="margin-top:12px;align-items:center;gap:10px;">
+              <button class="btn" id="reviewSaveBtn" onclick="saveCaptionReview()">Save edits</button>
+              <button class="btn btn-primary" id="reviewApproveBtn" onclick="approveCaptionReview()">Approve &amp; render</button>
+              <span class="hint" id="reviewState" style="margin:0;"></span>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -843,6 +857,44 @@
           <div class="card">
             <div class="card-body">
               <div class="banner banner-info">Saved globally and applied to <strong>every</strong> new clip and collage you generate.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ OVERLAY VIDEO ============ -->
+    <section class="view" id="view-overlayvideo">
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="num">1</span> Video</div>
+              <span class="badge badge-banner" id="ovvSpecCount">checking overlays…</span>
+            </div>
+            <div class="card-body">
+              <label class="btn btn-sm" style="cursor:pointer;">&#8682; Upload video
+                <input type="file" id="ovvFile" accept="video/*,.mkv,.mov,.m4v" style="display:none" onchange="onOverlayVideoFile(this)">
+              </label>
+              <span class="hint" id="ovvFileName" style="margin-left:10px;">No file chosen</span>
+              <label class="label" style="margin-top:16px;">Or paste a local video path</label>
+              <input type="text" id="ovvPath" class="input" autocomplete="off" placeholder="C:\Videos\clip.mp4">
+              <button class="btn btn-primary" id="ovvStartBtn" style="width:100%;padding:13px;font-size:14px;margin-top:18px;" onclick="startOverlayVideo()">Apply overlays</button>
+              <div class="hint" style="margin-top:10px;">The video comes back exactly as uploaded — same duration, same audio, no captions, no crop. Only the overlay images from the <strong>Overlay</strong> tab are composited on top. If no overlay is active, the file is returned unchanged.</div>
+            </div>
+          </div>
+        </div>
+        <div class="studio">
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">Result</div>
+              <span class="badge badge-score" id="ovvStatus">idle</span>
+            </div>
+            <div class="card-body">
+              <div class="bar"><div class="bar-fill" id="ovvProgressFill" style="width:0%"></div></div>
+              <div class="stage" id="ovvStage" style="margin-top:10px;">Upload or paste a video to begin.</div>
+              <video id="ovvPlayer" controls preload="metadata" style="display:none;width:100%;border-radius:10px;margin-top:12px;background:#000;"></video>
+              <a class="btn btn-sm" id="ovvDownload" style="display:none;margin-top:10px;" download>Download video</a>
             </div>
           </div>
         </div>

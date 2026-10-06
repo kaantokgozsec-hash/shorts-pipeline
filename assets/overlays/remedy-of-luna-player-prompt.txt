@@ -1,0 +1,9 @@
+Mode: built-in imagegen
+
+Use case: compositing.
+Asset type: finished horizontal music-player PNG asset.
+Input image 1 is the edit target and exact layout/style reference: white background, rounded dark charcoal album frame on left, song title at upper right, heart icon, playback progress line, shuffle/previous/play/next/repeat controls, and waveform beneath.
+Input image 2 is the album artwork to insert. Preserve the supplied luminous blue orb artwork faithfully, including the blue mist, electric cyan orbit ring and silhouette; fit this artwork inside the entire rounded album frame using a very slight center crop only as necessary. The album artwork must fill the inside of the frame with no white gaps, and be clipped to its rounded corners. Keep the dark rounded frame around it.
+Replace the placeholder "Song title" with the exact title "Remedy Of Luna" in a crisp bold dark sans-serif font. Spell and capitalize exactly: Remedy Of Luna.
+Remove the placeholder "Singer name" and do not add an artist or any other text.
+Preserve the original reference's horizontal arrangement, black/charcoal icons, progress bar with circular marker, waveform bars, white background and generous clean spacing. Title must fit on one line. Clean flat 2D graphic with sharp antialiased edges, no perspective, no new enclosing card or shadow, no watermark. Produce at high resolution in the same wide approximately 2.33:1 composition as the reference, with all elements fully visible and comfortable exterior margins.

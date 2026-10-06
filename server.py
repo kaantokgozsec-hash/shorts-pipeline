@@ -9,11 +9,13 @@ Hosts:
 """
 
 import os
+import asyncio
 import hashlib
 import shutil
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Literal
 
@@ -29,7 +31,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from shorts_generator import bgm_manager, collage, collage_jobs, data_manager, meme_downloader, overlay, pipeline_runner, presets, preview
+from shorts_generator import bgm_manager, caption_review, collage, collage_jobs, data_manager, meme_downloader, overlay, overlay_video, pipeline_runner, presets, preview
 from shorts_generator import dubbing, dubbing_api
 import motion_studio
 
@@ -46,6 +48,23 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _fresh_studio_assets(request, call_next):
+    """Force browsers to revalidate the UI on every load.
+
+    index.html / JS / CSS are read from disk, but browsers happily reuse a
+    cached copy after a dashboard restart, so new controls (e.g. Caption
+    position, hook fields) silently do nothing. Starlette still answers
+    conditional requests with a cheap 304; `no-cache` only forbids *unvalidated*
+    reuse.
+    """
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -121,6 +140,7 @@ class CreateJobRequest(BaseModel):
     caption_pos: Optional[float] = Field(default=None, ge=0.0, le=1.0)
     headline_text: Optional[str] = Field(default=None, max_length=80)
     hook_text: Optional[str] = Field(default=None, max_length=200)
+    review_captions: bool = False
 
 
 @app.on_event("startup")
@@ -130,6 +150,7 @@ def startup():
     collage_jobs.init_storage()
     meme_downloader.init_storage()
     dubbing.init_storage()
+    overlay_video.init_storage()
     try:
         motion_studio.ensure_started()
     except Exception as error:
@@ -139,7 +160,8 @@ def startup():
     for name, fn in (("clipper", data_manager.recover_orphan_jobs),
                      ("collage", collage_jobs.recover_orphan_jobs),
                      ("download", meme_downloader.recover_orphan_jobs),
-                     ("dubbing", dubbing.recover_orphan_jobs)):
+                     ("dubbing", dubbing.recover_orphan_jobs),
+                     ("overlay", overlay_video.recover_orphan_jobs)):
         try:
             n = fn()
             if n:
@@ -432,6 +454,14 @@ def _cancel_job(store, job_id):
         job = _require_job(store, job_id)
         if job.get("status") == "cancelled":
             return job
+        if job.get("status") == "awaiting_review":
+            if store is data_manager:
+                caption_review.discard(job_id)
+            return store.update_job(
+                job_id, status="cancelled",
+                stage="Cancelled while waiting for caption review.",
+                log_line="Cancelled before render; the reviewed captions were discarded.",
+            )
         if job.get("status") not in ACTIVE_STATUSES:
             raise HTTPException(status_code=409, detail="This job has already finished.")
         queued = job["status"] == "queued"
@@ -453,6 +483,49 @@ def retry_clip_job(job_id: str):
         old = _require_job(data_manager, job_id, inactive=True)
         options = CreateJobRequest(**{k: v for k, v in old.items() if k in CreateJobRequest.model_fields})
         return enqueue_job(options)
+
+
+class CaptionEditRequest(BaseModel):
+    revision: str = Field(min_length=1, max_length=100)
+    clips: List[Dict[str, Any]] = Field(max_length=50)
+
+
+@app.get("/api/jobs/{job_id}/captions")
+def read_caption_review(job_id: str):
+    _require_job(data_manager, job_id)
+    data = caption_review.load(job_id)
+    if not data:
+        raise HTTPException(status_code=409, detail="Captions are not ready for review yet.")
+    return caption_review.public(data)
+
+
+@app.put("/api/jobs/{job_id}/captions")
+def save_caption_review(job_id: str, payload: CaptionEditRequest):
+    _require_job(data_manager, job_id)
+    try:
+        data = caption_review.apply_edits(job_id, payload.revision, payload.clips)
+    except caption_review.RevisionMismatch as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except (ValueError, TypeError, KeyError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return caption_review.public(data)
+
+
+@app.post("/api/jobs/{job_id}/approve")
+def approve_caption_review(job_id: str):
+    with data_manager._lock:
+        job = _require_job(data_manager, job_id)
+        if job.get("status") != "awaiting_review":
+            raise HTTPException(status_code=409, detail="This job is not waiting for caption review.")
+        if not caption_review.load(job_id):
+            raise HTTPException(status_code=409, detail="The caption review data is missing. Re-run the job.")
+        updated = data_manager.update_job(
+            job_id, status="queued", captions_approved=True, progress=72,
+            stage="Captions approved - queued for render...",
+            log_line="Captions approved; rendering with the reviewed text.",
+        )
+    pipeline_runner.launch_job_in_background(job_id)
+    return updated
 
 
 @app.post("/api/collage/jobs/{job_id}/cancel")
@@ -533,6 +606,7 @@ def enqueue_job(req: CreateJobRequest):
         caption_pos=req.caption_pos,
         headline_text=req.headline_text,
         hook_text=req.hook_text,
+        review_captions=req.review_captions,
     )
     pipeline_runner.launch_job_in_background(job["id"])
     return job
@@ -544,7 +618,105 @@ def remove_job(job_id: str):
     success = data_manager.delete_job(job_id)
     if not success:
         raise HTTPException(status_code=404, detail="Job not found")
+    caption_review.discard(job_id)
     return {"status": "deleted", "id": job_id}
+
+
+# --------------------------------------------------------------------------- #
+# Overlay Video: exact video in, overlay preset out (no captions, no crop)
+# --------------------------------------------------------------------------- #
+
+class OverlayVideoRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=4096)
+
+
+def _overlay_video_specs() -> List[Dict[str, Any]]:
+    return overlay.specs_from_settings(data_manager.load_settings())
+
+
+@app.post("/api/overlay-video/upload")
+async def upload_overlay_video(file: UploadFile = File(...)):
+    overlay_video.init_storage()
+    suffix = Path(file.filename or "video.mp4").suffix.lower()
+    if suffix not in overlay_video.VIDEO_EXTS:
+        raise HTTPException(status_code=400, detail="Unsupported video type (mp4, mov, mkv, webm, avi).")
+    destination = overlay_video.UPLOAD_DIR / (uuid.uuid4().hex + suffix)
+    size = 0
+    try:
+        with destination.open("wb") as output:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > 8 * 1024 ** 3:
+                    raise HTTPException(status_code=413, detail="Video is too large (8 GB limit).")
+                output.write(chunk)
+        if not size:
+            raise HTTPException(status_code=400, detail="The uploaded file is empty.")
+        try:
+            media = await asyncio.to_thread(overlay_video.validate_source, str(destination))
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        job = overlay_video.create_job(str(destination), Path(file.filename or destination.name).name,
+                                       _overlay_video_specs(), media)
+        overlay_video.launch(job["id"])
+        return overlay_video.public(job)
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+    finally:
+        await file.close()
+
+
+@app.post("/api/overlay-video")
+def create_overlay_video(payload: OverlayVideoRequest):
+    source = Path(payload.path.strip().strip('"')).expanduser()
+    if not source.is_file():
+        raise HTTPException(status_code=404, detail="That video file does not exist.")
+    try:
+        media = overlay_video.validate_source(str(source))
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    job = overlay_video.create_job(str(source.resolve()), source.name, _overlay_video_specs(), media)
+    overlay_video.launch(job["id"])
+    return overlay_video.public(job)
+
+
+@app.get("/api/overlay-video/jobs")
+def overlay_video_jobs():
+    return [overlay_video.public(job) for job in overlay_video.load_jobs()[:20]]
+
+
+@app.get("/api/overlay-video/jobs/{job_id}")
+def overlay_video_job(job_id: str):
+    job = overlay_video.get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Overlay job not found")
+    return overlay_video.public(job)
+
+
+@app.delete("/api/overlay-video/jobs/{job_id}")
+def delete_overlay_video_job(job_id: str):
+    _require_job(overlay_video, job_id, inactive=True)
+    overlay_video.discard(job_id)
+    return {"status": "deleted", "id": job_id}
+
+
+@app.post("/api/overlay-video/jobs/{job_id}/cancel")
+def cancel_overlay_video_job(job_id: str):
+    return _cancel_job(overlay_video, job_id)
+
+
+@app.get("/api/overlay-video/media/{filename}")
+def overlay_video_media(filename: str):
+    if Path(filename).name != filename:
+        raise HTTPException(status_code=404, detail="Output not found")
+    if not any(job.get("filename") == filename for job in overlay_video.load_jobs()):
+        raise HTTPException(status_code=404, detail="Output not found")
+    path = overlay_video.OUTPUT_DIR / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Output no longer exists")
+    media = {".mp4": "video/mp4", ".mov": "video/quicktime",
+             ".mkv": "video/x-matroska", ".webm": "video/webm"}.get(path.suffix.lower(), "video/mp4")
+    return FileResponse(str(path), media_type=media, filename=filename)
 
 
 @app.get("/api/bgm-tracks")

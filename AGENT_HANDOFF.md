@@ -4,7 +4,7 @@
 > Autonomous Shorts Studio without re-deriving it. Pair it with `TECH_HANDOUT.md`
 > (architecture + API) and `IMPROVEMENTS.md` (roadmap).
 >
-> **Last updated:** 2026-10-06 · **Version:** 3.4.0
+> **Last updated:** 2026-10-07 · **Version:** 3.5.0
 
 ---
 
@@ -34,10 +34,11 @@ into **1080x1920 vertical shorts**, plus the extra tools the creator actually us
 
 | Tool | Tab | What it does |
 |---|---|---|
-| **Clipper** | Create | Long video → N ranked viral shorts (scene-aware reframe, captions anywhere on screen, manual hook/banner, hook card, BGM) |
+| **Clipper** | Create | Long video → N ranked viral shorts (scene-aware reframe, captions anywhere on screen, manual hook/banner, **Careful captions** review, hook card, BGM) |
 | **Collage** | Collage | Split-screen "brainrot": meme/clip on top, gameplay below, per-side mute, 60 fps |
 | **Meme Downloader** | Downloader | Stock the material folders from Instagram/TikTok/Shorts (yt-dlp) |
 | **Fixed overlay(s)** | Overlay | Images stuck to the "glass" over every output (logo, bug sticker…) |
+| **Overlay Video** | Overlay Video | Upload any video → same video back with only the overlay preset (no captions/crop/music; unchanged copy if no overlay) |
 | **Voice & Dub** | Voice & Dub | Full-length voiceover: saved cloned voices, optional LLM translation, editable timed script, optional captions |
 | **HyperFrames** | HyperFrames | Native HeyGen HyperFrames timeline, local Codex chat, and MP4 exports into the Library |
 
@@ -65,6 +66,8 @@ shorts_pipeline/
 │  ├─ dubbing_api.py         /api/dubbing/* router (voices, jobs, script edits, render, media)
 │  ├─ voice_studio.py        Bridge to the external local VoiceStudio TTS service (127.0.0.1:3900)
 │  ├─ overlay.py             Fixed screen overlay compositor (normalized, multi, rotation-safe)
+│  ├─ overlay_video.py       Overlay Video jobs: exact video in → overlay preset out (copy when none active)
+│  ├─ caption_review.py      Careful captions: editable review of the exact lines before render (timings kept)
 │  ├─ presets.py             Caption presets (all currently == Classic)
 │  ├─ preview.py             Server-rendered 1080x1920 caption/framing preview (Pillow)
 │  ├─ pipeline_runner.py     Clipper job runner (gated by MediaQueue/HEAVY_LOCK)
@@ -109,7 +112,7 @@ $env:PATH = "$bin;" + $env:PATH
 $env:FFMPEG_BIN = "$bin\ffmpeg.exe"; $env:FFPROBE_BIN = "$bin\ffprobe.exe"
 
 .\.venv\Scripts\python.exe -m compileall -q shorts_generator server.py run_dashboard.py motion_studio.py
-.\.venv\Scripts\python.exe tests\test_studio_reliability.py     # 29 unit tests, ~3s
+.\.venv\Scripts\python.exe tests\test_studio_reliability.py     # 34 unit tests, ~3s
 .\.venv\Scripts\python.exe tests\test_dubbing.py                # 18 dubbing tests, ~10s
 .\.venv\Scripts\python.exe tests\selftest_classifier.py
 .\.venv\Scripts\python.exe tests\selftest_overlay.py
@@ -178,9 +181,9 @@ Server health: `GET /api/system` → `code_stale` must be `false` after a restar
 
 **Git-ignored (never commit):** `data/settings.json`, `data/jobs.json`,
 `data/collage_jobs.json`, `data/download_jobs.json`, `data/motion_jobs.json`,
-`data/dubbing/`, `data/analysis_cache/`, `data/cookies.txt`,
-`data/meme_download_archive.txt`, `data/server.log`, `data/crash.log`,
-`data/studio-*-preview.png`, `output/`, `.env`.
+`data/dubbing/`, `data/analysis_cache/`, `data/caption_reviews/`,
+`data/overlay_video/`, `data/cookies.txt`, `data/meme_download_archive.txt`,
+`data/server.log`, `data/crash.log`, `data/studio-*-preview.png`, `output/`, `.env`.
 **Untracked on purpose:** `APPLICATION_ACTION_PLAN.md`, `application_tracker.csv`
 (private to the owner), plus personal audio in `assets/bgm/`.
 
@@ -195,6 +198,9 @@ Server health: `GET /api/system` → `code_stale` must be `false` after a restar
 | Combat footage / animations hijacked the crop | "a face exists → crop to it" | Content classifier → TRACK / GENERAL / WIDE (+ corner-face guard) |
 | Huge 5-line captions | Stale SRT cache had no word timings + 104 px default | `.words.json` cache, enforced re-transcribe, 4-word/16-char/72 px blocks |
 | `NameError: shutil` killed every voiceover-off job | missing import | imported at module level |
+| UI controls did nothing / "didn't work" after a restart | browser reused cached JS; a running tab never re-fetches | `Cache-Control: no-cache, must-revalidate` middleware on `/` + `/static/*` (a normal F5 now loads new UI) |
+| Deleted overlays kept coming back | empty `overlays` list fell back to the legacy single slot | empty list is authoritative; legacy only used when the key is absent |
+| Captions wrong on names | ASR has no context | **Careful captions**: job pauses at `awaiting_review`; fix lines in the UI; approve to render (timings preserved) |
 | `WinError 10048` on launch | stale process held 8555 | `run_dashboard.free_port()` (locale-independent PID lookup) |
 | `findstr /c:` self-heal never matched | `/c:` makes the pattern literal (and netstat localises "LISTENING") | port cleanup moved into Python |
 | Download "failed" for links already fetched | dedupe archive skip treated as error | no-op = completed + **Force re-download** toggle |
@@ -222,6 +228,7 @@ Server health: `GET /api/system` → `code_stale` must be `false` after a restar
 ## 9. Release history (tags, all pushed to the private GitHub repo)
 
 ```
+v3.5.0  Careful captions review (pause → fix names → approve) + Overlay Video tab + stale-UI/ghost-overlay fixes
 v3.4.0  Caption position 0-100% (anywhere vertically) + manual hook/banner text; direct clips default captions to middle
 v3.3.0  Voice & Dub tab: cloned local voices, full-length dubbing, translation, captions
 v3.2.0  Direct clip mode: already-cut file → one short, no AI picks, no crop (captions/BGM/hook/overlays stay)
@@ -239,4 +246,4 @@ v2.6.0  Fixed screen overlay
 v2.5.x  Collage tool (split-screen, split slider, randomize), presets
 ```
 
-**Restore point:** `git reset --hard v3.4.0` (settings/jobs in `data/` are untracked and survive).
+**Restore point:** `git reset --hard v3.5.0` (settings/jobs in `data/` are untracked and survive).

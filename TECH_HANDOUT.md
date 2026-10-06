@@ -1,6 +1,6 @@
 # Autonomous Shorts Studio — Technical Architecture & Operations Handout
 
-> **Document Version:** 3.4.0  
+> **Document Version:** 3.5.0  
 > **Target Platform:** NVIDIA CUDA 12 / Windows 11 / Python 3.12  
 > **System Architecture:** 100% Local Hardware Video Processing Engine with Cloud/Local LLM Hybrid Scoring  
 
@@ -304,6 +304,38 @@ preserving picture, full duration and pauses.
   released before synthesis. Outputs land in `output/dubbing/` (MP4 + final WAV)
   and appear in the Library.
 
+### 3.14. Careful Captions — Review Before Render (`caption_review.py`)
+Optional per-job gate (`review_captions`) for sources where ASR mangles names:
+
+* The pipeline runs ingestion → transcription → AI picks (or the direct-clip
+  highlight) and then **pauses** with status `awaiting_review`; nothing is
+  rendered yet.
+* `data/caption_reviews/<job_id>.json` stores the **exact lines that would be
+  burned** (each transcript segment chunked with the renderer's own word budget)
+  together with every word's start/end. The UI lists them per clip.
+* Editing re-maps the new tokens onto the old intervals with a diff: an unchanged
+  word keeps its exact timing; replaced/inserted words share that line's own
+  span. Clip boundaries, duration and audio never move. Render then burns each
+  reviewed line as exactly one block (`chunk=False` in the ASS engine).
+* Approval (`POST /api/jobs/{id}/approve`) resumes the job straight to rendering
+  (transcription is skipped); edits are revision-checked so two tabs can't
+  silently overwrite each other. Cancel discards the review; deleting the job
+  cleans it up.
+
+### 3.15. Overlay Video — Exact Video In, Overlay Preset Out (`overlay_video.py`, Overlay Video tab)
+One-shot tool for footage that must not be re-cut or captioned:
+
+* Upload (or paste a path to) any video. The job snapshots the current overlay
+  preset at creation time.
+* **No active overlay** → the source is copied **byte-for-byte** to
+  `output/overlay/` (no re-encode; the video itself is returned).
+* **Active overlay(s)** → only the images are composited (`libx264` video,
+  audio stream-copied, `+faststart`); duration, framing and audio are untouched.
+  Non-MP4 containers switch to `.mp4` for that encode.
+* Jobs run on the shared `MediaQueue`; the tab shows progress, an inline player
+  and a download button. Upload copies live in `data/overlay_video/` (git-ignored)
+  and are removed when the job record is deleted.
+
 ---
 
 ## 4. YouTube Shorts Music Copyright & 60-Second Policy
@@ -399,6 +431,17 @@ The FastAPI service binds to `http://127.0.0.1:8555`.
 * `GET /api/dubbing/jobs/{id}` · `GET/PUT /api/dubbing/jobs/{id}/script`: Job detail / read / save the timed script (revision-checked).
 * `POST /api/dubbing/jobs/{id}/render|retry|cancel`: Generate the full dub / resume completed work / stop safely.
 * `GET /api/dubbing/media/{filename}`: Streams a dubbing MP4/WAV export (validated against completed results).
+
+### 5.9. Careful Captions (review before render)
+* `GET /api/jobs/{id}/captions`: The exact lines that will be burned, per clip (409 until the job reaches `awaiting_review`).
+* `PUT /api/jobs/{id}/captions`: Body `{revision, clips:[{index, lines:[{text}]}]}` → saves the wording (timings re-mapped server-side; 409 on a stale revision).
+* `POST /api/jobs/{id}/approve`: Resume the paused job; renders the approved text. Cancel/discard still work while paused.
+
+### 5.10. Overlay Video
+* `POST /api/overlay-video/upload`: Multipart video upload → job (snapshots the current overlay preset; 8 GB cap).
+* `POST /api/overlay-video`: Body `{path}` → job for a local file.
+* `GET /api/overlay-video/jobs` · `GET /api/overlay-video/jobs/{id}` · `DELETE /api/overlay-video/jobs/{id}` · `POST /api/overlay-video/jobs/{id}/cancel`: List / detail / delete / cancel.
+* `GET /api/overlay-video/media/{filename}`: Streams the finished video (exact copy when no overlay was active).
 
 ---
 
@@ -540,6 +583,12 @@ shorts_pipeline/
 ---
 
 ## 9. Version History
+* **3.5.0** - **Careful captions review + Overlay Video tab + stale-UI/ghost-overlay fixes.**
+  * **Careful captions**: optional `review_captions` gate pauses a job at `awaiting_review` with the exact caption lines stored per clip (`data/caption_reviews/`). Editing re-maps words onto the original intervals (unchanged words keep exact timing); `GET/PUT /api/jobs/{id}/captions` + `POST .../approve` resume straight to render (transcription skipped); revision-checked, cancel/discard supported.
+  * **Overlay Video tab** (`overlay_video.py`): upload any video and get it back with only the overlay preset composited — no captions, no crop, no music, no loudness; audio stream-copied. With no active overlay the file is copied byte-for-byte. Jobs use the MediaQueue; uploads are git-ignored and cleaned with the job.
+  * **Stale-UI fix**: `/` and `/static/*` now send `Cache-Control: no-cache, must-revalidate`, so one normal refresh always loads new controls (this was why new fields silently did nothing after a restart).
+  * **Ghost-overlay fix**: an explicitly empty `overlays` list is authoritative; the legacy single slot can no longer resurrect deleted overlays.
+  * Tests: 34 reliability (caption review pause/edit/approve/retry, overlay-video copy + disabled-spec handling), plus an overlay-ghost regression in the overlay selftest.
 * **3.4.0** - **Caption position + manually written hook/banner.**
   * `caption_pos` (0..1) places the caption block anywhere vertically via `\an5\pos()` in the ASS engine — 0% top, 50% middle line, 100% bottom; the Studio slider (0–100%) drives it and the live preview follows. Legacy jobs without the field keep the exact lower-third placement.
   * Manual `headline_text` (on-screen sticker) and `hook_text` (spoken intro line) override the AI wording on every clip in the job; blank fields keep AI behaviour. The preview banner input is now the real banner field.

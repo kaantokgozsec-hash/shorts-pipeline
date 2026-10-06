@@ -138,12 +138,15 @@ def generate_kinetic_ass_subtitles(
     canvas_width: int = PLAY_RES_X,
     canvas_height: int = PLAY_RES_Y,
     caption_pos: Optional[float] = None,
+    chunk: bool = True,
 ) -> str:
     """Generate an Advanced SubStation Alpha script with word-level pop animation.
 
     ``caption_pos`` (0..1 of the canvas height) anchors the caption block's
     **center** anywhere on screen (e.g. ``0.5`` = middle line). ``None`` keeps
     the legacy bottom-third ``alignment``/``margin_v`` placement.
+    ``chunk=False`` burns each supplied segment as exactly one reviewed line
+    (used by the Careful captions flow so the approved text is what appears).
     """
     primary_ass = _to_ass_color(primary_color, "#FFFFFF")
     outline = max(1, round(7 * canvas_height / PLAY_RES_Y))
@@ -206,7 +209,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if not clean_words:
             continue
 
-        for block in _chunk_words(clean_words, max_words=max_words):
+        for block in (_chunk_words(clean_words, max_words=max_words) if chunk else [clean_words]):
             line_plain = _wrap_two_lines(block)
             for idx, active in enumerate(block):
                 w_start = active["start"]
@@ -250,6 +253,7 @@ def apply_ass_subtitles(
     banner_size: int = DEFAULT_BANNER_SIZE,
     max_words: int = MAX_WORDS_PER_BLOCK,
     caption_pos: Optional[float] = None,
+    chunk: bool = True,
 ) -> str:
     """Burn kinetic ASS subtitles directly using FFmpeg with fontsdir."""
     ass_path = video_path + ".kinetic.ass"
@@ -261,7 +265,7 @@ def apply_ass_subtitles(
             segments, ass_path, headline_banner=headline_banner, font_name=font_name,
             font_size=font_size, primary_color=primary_color, highlight_color=highlight_color,
             margin_v=margin_v, banner_size=banner_size, max_words=max_words,
-            caption_pos=caption_pos,
+            caption_pos=caption_pos, chunk=chunk,
         )
         escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
         cmd = [
@@ -294,6 +298,7 @@ def apply_kinetic_captions(
     banner_size: int = DEFAULT_BANNER_SIZE,
     max_words: int = MAX_WORDS_PER_BLOCK,
     caption_pos: Optional[float] = None,
+    chunk: bool = True,
 ) -> str:
     """Master entry point: ultra-fast, perfectly-synced kinetic ASS subtitle engine."""
     return apply_ass_subtitles(
@@ -301,5 +306,5 @@ def apply_kinetic_captions(
         headline_banner=headline_banner, font_name=font_name,
         font_size=font_size, primary_color=primary_color, highlight_color=highlight_color,
         margin_v=margin_v, banner_size=banner_size, max_words=max_words,
-        caption_pos=caption_pos,
+        caption_pos=caption_pos, chunk=chunk,
     )

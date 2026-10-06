@@ -102,11 +102,15 @@ def crop_clip_local(
     smoothing_factor: Optional[float] = None,
     direct: bool = False,
     caption_pos: Optional[float] = None,
+    caption_lines: Optional[List[Dict]] = None,
 ) -> str:
     """Cut, reframe, burn kinetic subtitles, mix subtle BGM, and prepend hyped hook intro card.
 
     ``direct=True`` skips the analysis/reframe stage entirely: the whole frame is
     fitted without cropping (for sources that are already cut and framed).
+    ``caption_lines`` (Careful captions mode) are pre-reviewed lines whose word
+    timings must be burned exactly as approved instead of re-slicing the
+    transcript.
     """
     if os.path.exists(out_path):
         raise FileExistsError(f"Output already exists and was preserved: {out_path}")
@@ -139,7 +143,12 @@ def crop_clip_local(
 
         # Step 3: Kinetic Subtitle Burn-In (Dynamic font, word-level pop & highlight)
         print(f"[clip] Burning viral kinetic subtitles & headline banner ({font_name})...", flush=True)
-        clip_segments = _slice_transcript_for_clip(transcript, start_time, end_time)
+        if caption_lines is not None:
+            clip_segments = caption_lines
+            reviewed = True
+        else:
+            clip_segments = _slice_transcript_for_clip(transcript, start_time, end_time)
+            reviewed = False
         apply_kinetic_captions(
             reframed_path,
             clip_segments,
@@ -153,6 +162,7 @@ def crop_clip_local(
             banner_size=caption_banner_size,
             max_words=caption_max_words,
             caption_pos=caption_pos,
+            chunk=not reviewed,
         )
 
         # Step 4: Layer Background Music (volume / start offset / fades)

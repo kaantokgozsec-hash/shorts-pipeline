@@ -193,11 +193,16 @@ def overlay_geometry(spec: Dict, frame_w: int = CANVAS_W, frame_h: int = CANVAS_
 
 
 def specs_from_settings(settings: Dict) -> List[Dict]:
-    """Return the overlay list from a settings dict (new list, or legacy single)."""
+    """Return the overlay list from a settings dict (new list, or legacy single).
+
+    An explicit ``overlays`` list is authoritative even when empty: deleting
+    every overlay must never resurrect the legacy single slot (that is how an
+    "old overlay kept appearing" after the operator removed it).
+    """
     if not isinstance(settings, dict):
         return []
     ov = settings.get("overlays")
-    if isinstance(ov, list) and ov:
+    if isinstance(ov, list):
         return [s for s in ov if isinstance(s, dict)]
     single = settings.get("overlay")
     if isinstance(single, dict):

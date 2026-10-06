@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 import server
 import run_dashboard
-from shorts_generator import analysis_cache, bgm_manager, collage_jobs, data_manager, meme_downloader, overlay, pipeline_runner, presets
+from shorts_generator import analysis_cache, bgm_manager, caption_review, collage_jobs, data_manager, meme_downloader, overlay, overlay_video, pipeline_runner, presets
 from shorts_generator.concurrency import MediaQueue
 from shorts_generator.local import transcriber, clipper, reframe
 from shorts_generator.storage import atomic_write_text, read_json, write_json
@@ -37,6 +37,11 @@ class StudioTests(unittest.TestCase):
         self.replace(server, OUTPUT_DIR=self.root)
         self.replace(pipeline_runner, OUTPUT_DIR=self.root)
         self.replace(analysis_cache, CACHE_DIR=self.root / "analysis_cache")
+        self.replace(caption_review, REVIEW_DIR=self.root / "caption_reviews")
+        self.replace(overlay_video, DATA_DIR=self.root / "overlay_video",
+                     UPLOAD_DIR=self.root / "overlay_video/uploads",
+                     OUTPUT_DIR=self.root / "overlay_out",
+                     JOBS_FILE=self.root / "overlay_video/jobs.json")
         env = patch.dict(os.environ, {"LOCAL_WHISPER_MODEL":"base", "LOCAL_WHISPER_DEVICE":"cpu"})
         env.start()
         self.addCleanup(env.stop)
@@ -331,6 +336,91 @@ class StudioTests(unittest.TestCase):
         short = data_manager.get_job(job["id"])["shorts"][0]
         self.assertEqual(short["headline_banner"], "MY BANNER")
         self.assertEqual(short["voiceover_hook"], "MY HOOK")
+
+    def test_caption_review_retimes_only_changed_words(self):
+        words = [{"word": "hello", "start": 0.0, "end": 0.5},
+                 {"word": "jupitah", "start": 0.5, "end": 1.0}]
+        renamed = caption_review._retime(words, ["Hello", "Jupiter"])
+        self.assertEqual(renamed[0], {"word": "Hello", "start": 0.0, "end": 0.5})
+        self.assertEqual(renamed[1], {"word": "Jupiter", "start": 0.5, "end": 1.0})
+        added = caption_review._retime(words, ["Hello", "Jupiter", "now"])
+        self.assertEqual((added[1]["start"], added[1]["end"]), (0.5, 0.75))
+        self.assertEqual((added[2]["start"], added[2]["end"]), (0.75, 1.0))
+
+    def test_careful_captions_pauses_then_renders_approved_text(self):
+        job = data_manager.create_job("demo.mp4", 1, "9:16", direct_clip=True,
+                                      voice_name="none", review_captions=True)
+        transcript = {"duration": 4, "segments": [{
+            "start": 0.0, "end": 2.0, "text": "jupitah is great",
+            "words": [{"word": "jupitah", "start": 0.0, "end": 1.0},
+                      {"word": "is", "start": 1.0, "end": 1.5},
+                      {"word": "great", "start": 1.5, "end": 2.0}]}]}
+        ai = {"start_time": 0., "end_time": 4., "title": "demo", "score": 100}
+
+        def render(**options):
+            Path(options["out_path"]).write_bytes(b"rendered")
+
+        with patch.object(pipeline_runner, "download_youtube_local", return_value="source.mp4"), \
+             patch.object(pipeline_runner, "transcribe_local", return_value=transcript), \
+             patch.object(pipeline_runner, "build_direct_highlight", return_value=ai), \
+             patch.object(clipper, "crop_clip_local", side_effect=render) as crop:
+            pipeline_runner._execute_pipeline_job(job["id"])
+            self.assertEqual(data_manager.get_job(job["id"])["status"], "awaiting_review")
+            crop.assert_not_called()
+            review = self.client.get(f'/api/jobs/{job["id"]}/captions').json()
+            lines = review["clips"][0]["lines"]
+            self.assertEqual([line["text"] for line in lines], ["jupitah is", "great"])
+            payload = {"revision": review["revision"],
+                       "clips": [{"index": 1, "lines": [{"text": "Jupiter is"}, {"text": "great"}]}]}
+            self.assertEqual(self.client.put(f'/api/jobs/{job["id"]}/captions', json=payload).status_code, 200)
+            self.assertEqual(self.client.put(f'/api/jobs/{job["id"]}/captions', json=payload).status_code, 409)
+            with patch.object(pipeline_runner, "launch_job_in_background") as launch:
+                approved = self.client.post(f'/api/jobs/{job["id"]}/approve')
+            self.assertEqual(approved.status_code, 200)
+            self.assertEqual(approved.json()["status"], "queued")
+            launch.assert_called_once()
+            # Resume renders the approved wording; the name fix keeps the original timing.
+            with patch.object(pipeline_runner, "transcribe_local") as transcribe:
+                pipeline_runner._execute_pipeline_job(job["id"])
+                transcribe.assert_not_called()
+            approved_lines = crop.call_args.kwargs["caption_lines"]
+            self.assertEqual(" ".join(w["word"] for w in approved_lines[0]["words"]), "Jupiter is")
+            self.assertEqual((approved_lines[0]["words"][0]["start"], approved_lines[0]["words"][0]["end"]), (0.0, 1.0))
+            self.assertEqual(approved_lines[0]["words"][1]["start"], 1.0)
+        self.assertEqual(data_manager.get_job(job["id"])["status"], "completed")
+
+    def test_overlay_video_returns_exact_copy_without_overlays(self):
+        source = self.root / "input.mp4"
+        source.write_bytes(b"\x00\x01fake-video-bytes")
+        meta = {"duration": 1.0, "has_audio": True, "width": 2, "height": 2, "video_codec": "h264"}
+        job = overlay_video.create_job(str(source), "input.mp4", [], meta)
+        overlay_video._execute(job["id"])
+        final = overlay_video.get_job(job["id"])
+        self.assertEqual(final["status"], "completed")
+        self.assertEqual(final["result"], "copy")
+        self.assertEqual((overlay_video.OUTPUT_DIR / final["filename"]).read_bytes(), source.read_bytes())
+
+    def test_overlay_video_applies_only_enabled_specs(self):
+        source = self.root / "input.mp4"
+        source.write_bytes(b"bytes")
+        meta = {"duration": 1.0, "has_audio": True, "width": 2, "height": 2, "video_codec": "h264"}
+        disabled = overlay_video.create_job(str(source), "input.mp4", [{"image": "x.png", "enabled": False}], meta)
+        with patch.object(overlay, "apply_overlay") as apply:
+            overlay_video._execute(disabled["id"])
+        apply.assert_not_called()
+        self.assertEqual(overlay_video.get_job(disabled["id"])["result"], "copy")
+
+        active = overlay_video.create_job(str(source), "input.mp4", [{"image": "x.png"}], meta)
+        def fake(src, out, specs, verbose=False):
+            Path(out).write_bytes(b"overlaid")
+        with patch.object(overlay, "apply_overlay", side_effect=fake) as apply_active:
+            overlay_video._execute(active["id"])
+        apply_active.assert_called_once()
+        self.assertEqual((overlay_video.OUTPUT_DIR / active["filename"]).read_bytes(), b"overlaid")
+
+    def test_overlay_video_api_validates_paths(self):
+        response = self.client.post("/api/overlay-video", json={"path": str(self.root / "missing.mp4")})
+        self.assertEqual(response.status_code, 404)
 
     def test_launcher_reuses_studio_and_protects_active_jobs(self):
         expected = str(Path(run_dashboard.__file__).resolve().parent / "output")

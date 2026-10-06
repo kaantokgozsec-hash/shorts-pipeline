@@ -166,6 +166,7 @@ def create_job(
     caption_pos: Optional[float] = None,
     headline_text: Optional[str] = None,
     hook_text: Optional[str] = None,
+    review_captions: bool = False,
 ) -> Dict[str, Any]:
     """Create and persist a new job in queued state."""
     init_storage()
@@ -199,6 +200,7 @@ def create_job(
         "caption_pos": caption_pos,
         "headline_text": headline_text,
         "hook_text": hook_text,
+        "review_captions": review_captions,
         "shorts": [],
         "logs": ["[system] Job registered. Queued for GPU execution."],
         "error": None,
@@ -221,8 +223,12 @@ def update_job(
     shorts: Optional[List[Dict[str, Any]]] = None,
     error: Optional[str] = None,
     title: Optional[str] = None,
+    **extra: Any,
 ) -> Optional[Dict[str, Any]]:
-    """Update job state permanently on disk."""
+    """Update job state permanently on disk.
+
+    ``extra`` stores additional job fields (e.g. ``captions_approved``).
+    """
     init_storage()
     with _lock:
         jobs = load_jobs()
@@ -254,6 +260,8 @@ def update_job(
             target["error"] = error
         if shorts is not None:
             target["shorts"] = shorts
+        for key, value in extra.items():
+            target[key] = value
         if log_line:
             target.setdefault("logs", []).append(f"[{time.strftime('%H:%M:%S')}] {log_line}")
 

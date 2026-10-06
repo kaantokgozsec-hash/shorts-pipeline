@@ -97,6 +97,16 @@ def test_disabled_is_skipped():
         print("  disabled overlay OK (skipped, no-op guarded)")
 
 
+def test_deleted_overlays_stay_deleted():
+    # An empty list must stay empty: the legacy single slot must never
+    # resurrect an overlay the operator already deleted.
+    assert overlay.specs_from_settings({"overlays": [], "overlay": {"image": "old.png", "enabled": True}}) == []
+    assert overlay.specs_from_settings({"overlay": {"image": "old.png"}}) == [{"image": "old.png"}]
+    assert overlay.specs_from_settings({"overlays": [{"image": "new.png"}]}) == [{"image": "new.png"}]
+    assert overlay.specs_from_settings({}) == []
+    print("  deleted overlays stay deleted OK (no legacy resurrection)")
+
+
 if __name__ == "__main__":
     print("overlay self-test")
     test_library()
@@ -104,4 +114,5 @@ if __name__ == "__main__":
     test_rotation_geometry()
     test_apply_multi()
     test_disabled_is_skipped()
+    test_deleted_overlays_stay_deleted()
     print("ALL PASS")

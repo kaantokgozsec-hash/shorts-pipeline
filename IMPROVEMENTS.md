@@ -457,3 +457,45 @@ All 265 pre-existing video/PNG files remained unchanged.
   position assertions (540,960 for the middle), direct clipper render with middle
   captions, and the UI check now asserts the 50% default — all existing tests
   still pass.
+
+## Careful captions, Overlay Video & UI freshness — 7 October 2026
+
+### Careful captions (fix names before they burn)
+- New Create-tab option: **Careful captions — review & fix names before render**
+  (works with Direct clip). The job pauses after the AI picks the moments with
+  status *awaiting review*; the active-job card lists every caption line per clip
+  (timestamp + editable text).
+- **Timing never moves**: the review keeps each word's start/end; a fixed name
+  keeps its exact interval, and added/removed words share only that line's own
+  span. Clip cuts, duration and audio are untouched. Approved lines burn exactly
+  as reviewed (`chunk=False` in the ASS engine).
+- Review data (`data/caption_reviews/`, git-ignored) survives restarts, is
+  revision-checked between tabs, discards on cancel and is deleted with the job.
+  Approving resumes straight to render and skips transcription.
+
+### Overlay Video tab (exact video, overlay preset only)
+- New **Overlay Video** tab: upload a video (or paste a path) and get the **same
+  video back** with only the overlay preset composited — no captions, no crop, no
+  music, no loudness pass; audio is stream-copied.
+- **No overlay active → the file is copied byte-for-byte** (no re-encode) and the
+  tab returns it as-is. The tab shows the active-overlay count up front, then
+  progress, an inline player and a download button. Uploads are git-ignored and
+  cleaned when the job record is deleted.
+
+### Fixes found while shipping these
+- **"The UI didn't work at all"**: a browser tab silently reused cached JS after
+  a restart, so new controls/fields were never sent. `/` and `/static/*` now send
+  `Cache-Control: no-cache, must-revalidate` — one normal refresh always loads
+  the current UI.
+- **Deleted overlays came back**: emptying the overlay list fell back to the
+  legacy single-overlay slot. An explicit empty list is now authoritative
+  (regression test added), so deleting all overlays is permanent.
+- The runtime caches that must never be committed are now all ignored:
+  `data/caption_reviews/`, `data/overlay_video/` (plus the earlier
+  `data/analysis_cache/`, `data/dubbing/`).
+
+Validation: 34 reliability tests pass (careful-caption pause/edit/approve/stale
+revision/retry; overlay-video byte-identical copy and disabled-spec handling),
+plus 18 dubbing tests, all seven selftests and the offline UI check. The careful
+captions flow and the Overlay Video upload path were also exercised end-to-end
+against the live dashboard with the real overlay preset.
