@@ -162,8 +162,65 @@ def _coerce_int(value: object, default: int = 0) -> int:
         return default
 
 
+def _coerce_time(value: object, default: float = -1.0) -> float:
+    """Parse a timestamp the model may have formatted loosely.
+
+    Accepts numbers, ``"12.5"``, ``"12.5s"``, ``"0:12"``, ``"1:02:03"``,
+    ``"12,5"`` and dicts such as ``{"seconds": 12}``.
+    """
+    if isinstance(value, bool) or value is None:
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, dict):
+        for key in ("seconds", "start", "time", "value", "timestamp"):
+            if key in value:
+                return _coerce_time(value[key], default)
+        return default
+
+    text = str(value).strip().replace(",", ".")
+    if not text:
+        return default
+
+    clock = re.match(r"^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$", text)
+    if clock:
+        hours, minutes, seconds = clock.groups()
+        total = float(seconds) + int(minutes) * 60
+        if hours:
+            total += int(hours) * 3600
+        return total
+
+    match = re.search(r"-?\d+(?:\.\d+)?", text)
+    return float(match.group(0)) if match else default
+
+
+_HIGHLIGHT_LIST_KEYS = ("highlights", "clips", "items", "results", "moments", "segments")
+
+
+def _extract_highlights_list(parsed: object) -> object:
+    """Find the highlight array even if the model picked its own key or nested it."""
+    if isinstance(parsed, list):
+        return parsed
+    if not isinstance(parsed, dict):
+        return None
+    for key in _HIGHLIGHT_LIST_KEYS:
+        value = parsed.get(key)
+        if isinstance(value, list):
+            return value
+        if isinstance(value, dict):
+            for inner in _HIGHLIGHT_LIST_KEYS:
+                nested = value.get(inner)
+                if isinstance(nested, list):
+                    return nested
+    # Last resort: the only list-valued key, whatever it happens to be called.
+    lists = [v for v in parsed.values() if isinstance(v, list)]
+    return lists[0] if len(lists) == 1 else None
+
+
 def _sanitize_highlights(raw_highlights: object, duration: float) -> List[Dict]:
     """Normalize model output into the expected shape; skip invalid entries."""
+    if not isinstance(raw_highlights, list):
+        raw_highlights = _extract_highlights_list(raw_highlights)
     if not isinstance(raw_highlights, list):
         return []
 
@@ -173,8 +230,12 @@ def _sanitize_highlights(raw_highlights: object, duration: float) -> List[Dict]:
         if not isinstance(item, dict):
             continue
 
-        start = _coerce_float(item.get("start_time"), default=-1.0)
-        end = _coerce_float(item.get("end_time"), default=-1.0)
+        start = _coerce_time(item.get("start_time"))
+        if start < 0:
+            start = _coerce_time(item.get("start"))
+        end = _coerce_time(item.get("end_time"))
+        if end < 0:
+            end = _coerce_time(item.get("end"))
         if start < 0 or end <= start:
             continue
 
@@ -184,16 +245,22 @@ def _sanitize_highlights(raw_highlights: object, duration: float) -> List[Dict]:
             if end <= start:
                 continue
 
+        score = _coerce_int(item.get("score", item.get("virality_score")), default=-1)
+        if score < 0:
+            score = 50  # missing score must not disqualify an otherwise good clip
+
         cleaned.append(
             {
                 "title": str(item.get("title") or "Untitled Highlight").strip(),
                 "start_time": start,
                 "end_time": end,
-                "score": max(0, min(100, _coerce_int(item.get("score"), default=0))),
-                "hook_sentence": str(item.get("hook_sentence") or "").strip(),
+                "score": max(0, min(100, score)),
+                "hook_sentence": str(item.get("hook_sentence") or item.get("hook") or "").strip(),
                 "voiceover_hook": str(item.get("voiceover_hook") or "").strip(),
-                "headline_banner": str(item.get("headline_banner") or "").strip(),
-                "virality_reason": str(item.get("virality_reason") or "").strip(),
+                "headline_banner": str(
+                    item.get("headline_banner") or item.get("headline") or item.get("banner") or ""
+                ).strip(),
+                "virality_reason": str(item.get("virality_reason") or item.get("reason") or "").strip(),
             }
         )
 
@@ -211,9 +278,18 @@ def detect_content_type(transcript: Dict, llm_fn: LLMFn = call_muapi_llm) -> Dic
         return {"content_type": "other", "density": "medium"}
 
 
-def build_transcript_text(transcript: Dict) -> str:
+def build_transcript_text(transcript: Dict, time_offset: float = 0.0) -> str:
+    """Render segments as ``[12.3s] text`` lines.
+
+    Long videos are analysed in overlapping chunks. Pass the chunk's start as
+    ``time_offset`` so the timestamps the model sees — and echoes back — are
+    chunk-relative, matching the duration the answer is validated against.
+    """
     segments = transcript.get("segments", [])
-    return "\n".join(f"[{s['start']:.1f}s] {s['text'].strip()}" for s in segments)
+    return "\n".join(
+        f"[{max(0.0, float(s['start']) - time_offset):.1f}s] {s['text'].strip()}"
+        for s in segments
+    )
 
 
 def chunk_transcript(transcript: Dict) -> List[Dict]:
@@ -261,25 +337,39 @@ def call_highlight_api(
     last_error = "unknown"
 
     for attempt in range(1, MAX_HIGHLIGHT_API_ATTEMPTS + 1):
-        raw = llm_fn(prompt)
+        raw = ""
         try:
+            raw = llm_fn(prompt)
             parsed = _parse_json_loose(raw)
-            highlights = _sanitize_highlights(parsed.get("highlights"), duration=duration)
+            highlights = _sanitize_highlights(
+                parsed.get("highlights") if isinstance(parsed, dict) else parsed,
+                duration=duration,
+            )
             if highlights:
                 return {"highlights": highlights}
             last_error = "no valid highlights in response"
-        except Exception as e:
-            last_error = str(e)
+        except Exception as e:  # includes transient LLM/API errors — both deserve a retry
+            last_error = f"{type(e).__name__}: {e}"
+
+        # Keep a trace of what the model actually said: rejections used to be invisible.
+        preview = " ".join(str(raw).split())[:400] if raw else "(no reply)"
+        preview = preview.encode("ascii", "replace").decode("ascii")
+        print(
+            f"[highlights] attempt {attempt}/{MAX_HIGHLIGHT_API_ATTEMPTS} rejected ({last_error})"
+            f" | model said: {preview}",
+            flush=True,
+        )
 
         if attempt < MAX_HIGHLIGHT_API_ATTEMPTS:
-            print(
-                f"[highlights] invalid model output on attempt {attempt}/{MAX_HIGHLIGHT_API_ATTEMPTS}; retrying",
-                flush=True,
-            )
+            # Smaller asks are more reliable, so halve the count and spell out the schema.
+            min_clips = max(1, min_clips // 2)
             prompt = (
                 base_prompt
-                + "\n\nIMPORTANT: Return ONLY valid JSON with a top-level 'highlights' array."
+                + f"\n\nIMPORTANT: Return ONLY valid JSON with a top-level 'highlights' array containing"
+                + f" at least {min_clips} items."
                 + " Each item must include: title, start_time, end_time, score, hook_sentence, virality_reason."
+                + " start_time and end_time must be plain numbers in seconds (e.g. 12.5), relative to the"
+                + " transcript above — never clock strings, never minutes."
                 + " No markdown fences, no commentary."
             )
 
@@ -551,7 +641,7 @@ def get_highlights(
         all_highlights: List[Dict] = []
         for i, chunk in enumerate(chunks):
             offset = chunk.get("_offset", 0)
-            text = build_transcript_text(chunk)
+            text = build_transcript_text(chunk, time_offset=offset)
             print(f"[highlights] chunk {i + 1}/{len(chunks)} (offset {offset:.0f}s)", flush=True)
             result = call_highlight_api(text, content_info, chunk["duration"], num_clips=num_clips, is_chunk=True, llm_fn=llm_fn)
             for h in result.get("highlights", []):

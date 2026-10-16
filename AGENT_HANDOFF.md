@@ -208,6 +208,8 @@ Server health: `GET /api/system` → `code_stale` must be `false` after a restar
 | Pops in background music | hard cut mid-waveform | BGM volume/start sliders + fades applied *after* the loop |
 | Ghost job stuck at a percentage | thread died with the process | startup marks orphans Interrupted |
 | `UnicodeDecodeError: 'charmap'` | locale codec on subprocess output | `encoding="utf-8", errors="replace"` everywhere |
+| Long video (>20 min) dies at analysis: *"no valid highlights in response"* after 3 attempts, ~4 min of retries | Chunks kept **absolute** timestamps in the prompt, but the answer was validated against the chunk's **duration** → every item in chunk 2+ clamped to the boundary and dropped (chunk 1 worked by coincidence — offset 0) | `build_transcript_text(chunk, time_offset=offset)` → chunk-relative prompts; rejection now **logs the model reply** and retries with a smaller ask |
+| `run_dashboard.py --restart` refuses: *"a different application is using the port"* | launched through the `Desktop\shorts_pipeline` **junction**, while the server reports the canonical path — the launcher's identity check compares paths | launch from `C:\Users\Kaan\Desktop\distribution_coordinator\shorts_pipeline` (the canonical directory) |
 
 ---
 
