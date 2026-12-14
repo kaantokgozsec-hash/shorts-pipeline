@@ -47,3 +47,10 @@ output/
 .DS_Store
 Thumbs.db
 *.log
+
+# Third-party music and fonts kept locally, not redistributed
+assets/bgm/CalebArredondo-FeelingBlue.mp3
+assets/bgm/PolozhenieGuitar-SlowedtoPERFECTIONSigmaSong.mp3
+assets/bgm/Synthwavegoose-BladeRunner2049.mp3
+assets/bgm/TIMELESSLOUISVUITTONVERSION.mp3
+fonts/TheBoldFont.ttf

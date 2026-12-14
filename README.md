@@ -1,28 +1,29 @@
-# AI YouTube Shorts Generator
+# Shorts Studio
 
-[![Powered by MuAPI](https://img.shields.io/badge/Powered%20by-MuAPI-6366f1?style=flat-square&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZmlsbD0id2hpdGUiIGQ9Ik0xMiAyQzYuNDggMiAyIDYuNDggMiAxMnM0LjQ4IDEwIDEwIDEwIDEwLTQuNDggMTAtMTBTMTcuNTIgMiAxMiAyem0tMSAxNHYtNGgtMnYtMmg0djZoLTJ6bTAtOFY2aDJ2MmgtMnoiLz48L3N2Zz4=)](https://muapi.ai?utm_source=github&utm_medium=badge&utm_campaign=ai-youtube-shorts-generator)
+A local-first studio for turning long videos into vertical shorts on Windows: GPU clipping, face-aware reframing, captions, background music, overlays and dubbing, all from a browser dashboard.
 
+> **Based on [SamurAIGPT/AI-Youtube-Shorts-Generator](https://github.com/SamurAIGPT/AI-Youtube-Shorts-Generator)** by Anil Chandra Naidu Matcha (MIT). The original provides the highlight-detection and clipping pipeline. This fork adds a local studio around it. Upstream's own documentation is kept further down.
 
-**The open-source alternative to Opus Clip, Vidyo.ai, Klap, SubMagic, 2short.ai, and other AI clipping tools.** Drop in any long-form YouTube video and get back ranked, viral-ready 9:16 shorts — for free, with no per-clip credits, no watermarks, and full control over the highlight algorithm.
+## What I added
 
-Built for creators, agencies, and developers who don't want to pay $20–$300/month or be capped on minutes processed. Uses GPT-class LLM highlight detection and Whisper transcription to extract the most viral-worthy moments and auto-crop them vertically for TikTok, Reels, and Shorts.
+- **Local studio dashboard**: browser UI with live preview, a careful captions review step, and job recovery after crashes or restarts.
+- **Local mode on the GPU**: Whisper transcription, MediaPipe face tracking and a scene-aware virtual camera for 9:16 reframing, so only the LLM call leaves the machine.
+- **Captions**: karaoke-style word timing, style presets, free vertical positioning, manual hook/banner text.
+- **Background music**: volume and start-offset sliders, fades, and a live preview player.
+- **Overlays**: fixed screen overlays with rotation, multiple images, and an Overlay Video tab.
+- **Voice & Dub tab**: local full-length dubbing.
+- **Extra tools**: split-screen collage, a direct-clip mode for already-cut sources, a media downloader with H.264 output, and a Motion Studio tab (HeyGen HyperFrames).
+- **Reliability fixes**: serialized native media jobs to stop random `0xc0000409` crashes, chunk-relative timestamps so long videos no longer fail at analysis, and automatic re-transcription of caches without word timestamps.
 
-<p align="center"><a href="https://www.youtube.com/watch?v=kT1CO4BYV3A"><img src="https://i.ytimg.com/vi/kT1CO4BYV3A/maxresdefault.jpg" width="720"></a></p>
-<p align="center"><a href="https://www.youtube.com/watch?v=kT1CO4BYV3A"><b>▶ Watch: Free Unlimited AI Image Generator (Truly no limits, Open Source, No Watermark) </b></a></p>
+Releases are tagged `v2.6.0` to `v3.5.1`. See the commit history for details.
 
-> **Building your own Opus Clip–style SaaS?** Skip the infra and ship on the same APIs that power this repo:
-> - [AI Clipping API](https://muapi.ai/playground/ai-clipping?utm_source=github&utm_medium=readme&utm_campaign=ai-youtube-shorts-generator) — end-to-end clip selection + render
-> - [Auto-Crop API](https://muapi.ai/playground/autocrop?utm_source=github&utm_medium=readme&utm_campaign=ai-youtube-shorts-generator) — vertical reframing only
+### Assets
 
-![longshorts](https://github.com/user-attachments/assets/3f5d1abf-bf3b-475f-8abf-5e253003453a)
+The licensed background tracks included are `snowfall_ambient.mp3` and `subtle_lofi.mp3`. Add your own music to `assets/bgm/`. `fetch_fonts.py` downloads the remaining caption fonts at setup.
 
-<p align="center">
-  <a href="https://github.com/Anil-matcha/awesome-generative-ai-apps">
-    <img src="https://img.shields.io/badge/Part%20of-Awesome%20Generative%20AI%20Apps-FFD700?style=for-the-badge&logo=github&logoColor=black" alt="Awesome Generative AI Apps">
-  </a>
-</p>
+---
 
-> 🎨 **[Explore 50+ more open-source AI apps →](https://github.com/Anil-matcha/awesome-generative-ai-apps)**
+## Original documentation (upstream)
 
 ## Why Use This Instead of Opus Clip / Vidyo.ai / Klap?
 
@@ -52,12 +53,6 @@ Built for creators, agencies, and developers who don't want to pay $20–$300/mo
 - **🧰 CLI + Python Library**: Use it from the shell or import `generate_shorts(...)` into your own pipeline
 - **📦 JSON Output**: `--output-json` dumps the full result (transcript + every candidate highlight + final clip URLs/paths) for downstream automation
 
-## Quick Start (No Setup)
-
-Don't want to self-host? The [AI Clipping API](https://muapi.ai/playground/ai-clipping?utm_source=github&utm_medium=readme&utm_campaign=ai-youtube-shorts-generator) gives you the same Opus Clip–style pipeline as a single HTTP call — no Python, no dependencies, pay-per-clip instead of monthly subscriptions.
-
----
-
 ## Installation (Self-Hosted)
 
 ### Prerequisites
@@ -70,8 +65,8 @@ Don't want to self-host? The [AI Clipping API](https://muapi.ai/playground/ai-cl
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/SamurAIGPT/AI-Youtube-Shorts-Generator.git
-   cd AI-Youtube-Shorts-Generator
+   git clone https://github.com/kaantokgozsec-hash/shorts-pipeline.git
+   cd shorts-pipeline
    ```
 
 2. **Create and activate a virtual environment:**
@@ -333,19 +328,8 @@ Saved references, source uploads, scripts and resumable work live in data/dubbin
 
 ## Contributing
 
-Contributions are welcome! Please fork the repository and submit a pull request.
+Issues and pull requests are welcome. Changes to the core clipping pipeline may be better sent to [upstream](https://github.com/SamurAIGPT/AI-Youtube-Shorts-Generator).
 
 ## License
 
-This project is licensed under the MIT License.
-
-## Related Projects
-
-- [awesome-vibecoded-saas](https://github.com/Anil-matcha/awesome-vibecoded-saas) — broader catalog of open-source SaaS alternatives featuring this Shorts workflow.
-- [Muapi open-source alternatives](https://muapi.ai/open-source/alternative) — compare the Shorts workflow with the paid creator tools it targets.
-- [AI Influencer Generator](https://github.com/SamurAIGPT/AI-Influencer-Generator)
-- [Text to Video AI](https://github.com/SamurAIGPT/Text-To-Video-AI)
-- [Faceless Video Generator](https://github.com/SamurAIGPT/Faceless-Video-Generator)
-- [AI B-roll Generator](https://github.com/Anil-matcha/AI-B-roll)
-- [No-code YouTube Shorts Generator](https://www.vadoo.tv/clip-youtube-video)
-- [ai-creator-academy](https://github.com/Anil-matcha/ai-creator-academy) — free curriculum teaching creators how to monetize AI-generated shorts and video content
+MIT. Original work © 2026 Anil Chandra Naidu Matcha (see `LICENSE`); modifications in this fork are under the same license.
