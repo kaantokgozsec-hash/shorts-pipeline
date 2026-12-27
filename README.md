@@ -7,13 +7,15 @@ A local-first studio for turning long videos into vertical shorts on Windows: GP
 ## What I added
 
 - **Local studio dashboard**: browser UI with live preview, a careful captions review step, and job recovery after crashes or restarts.
-- **Local mode on the GPU**: Whisper transcription, MediaPipe face tracking and a scene-aware virtual camera for 9:16 reframing, so only the LLM call leaves the machine.
+- **Face-aware reframing**: MediaPipe face tracking and a scene-aware virtual camera for 9:16, added to upstream's local mode (which already had local Whisper transcription and clipping).
 - **Captions**: karaoke-style word timing, style presets, free vertical positioning, manual hook/banner text.
 - **Background music**: volume and start-offset sliders, fades, and a live preview player.
 - **Overlays**: fixed screen overlays with rotation, multiple images, and an Overlay Video tab.
 - **Voice & Dub tab**: local full-length dubbing.
 - **Extra tools**: split-screen collage, a direct-clip mode for already-cut sources, a media downloader with H.264 output, and a Motion Studio tab (HeyGen HyperFrames).
 - **Reliability fixes**: serialized native media jobs to stop random `0xc0000409` crashes, chunk-relative timestamps so long videos no longer fail at analysis, and automatic re-transcription of caches without word timestamps.
+
+Some features use online services: highlight detection and dubbing translation call the LLM provider you configure, voiceover hooks use Microsoft Edge TTS, and the downloader fetches from the source site.
 
 Releases are tagged `v2.6.0` to `v3.5.1`. See the commit history for details.
 
